@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
   geoPending=work.size();auditTotal=work.size();auditDone=0;auditRunning=!work.isEmpty();updateScanKeepAwake();
   final java.util.concurrent.atomic.AtomicInteger index=new java.util.concurrent.atomic.AtomicInteger();
   for(int worker=0;worker<Math.min(20,work.size());worker++){final int workerId=worker;geoPool.execute(()->{
-   while(!Thread.currentThread().isInterrupted()&&generation==geoGeneration){if(healthPaused||(healthPlaybackActive&&workerId>=3)){try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}continue;}int i=index.getAndIncrement();if(i>=work.size())return;String url=work.get(i);GeoAvailability.State result=GeoAvailability.probe(url);
+   while(!Thread.currentThread().isInterrupted()&&generation==geoGeneration){if(healthPaused||(healthPlaybackActive&&workerId>=(stability("scan")?0:3))){try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}continue;}int i=index.getAndIncrement();if(i>=work.size())return;String url=work.get(i);GeoAvailability.State result=GeoAvailability.probe(url);
     runOnUiThread(()->{if(destroyed||generation!=geoGeneration)return;if(!playbackGeoStates.contains(url)){
      GeoAvailability.State effective=result==GeoAvailability.State.UNREACHABLE?(networkValidated()?GeoAvailability.State.OFFLINE:GeoAvailability.State.UNKNOWN):result;
      if(effective!=GeoAvailability.State.UNKNOWN)updateHealth(url,effective);else {GeoAvailability.State previous=geoStates.get(url);Long t=healthTimes.get(url);if(previous!=null&&t!=null&&System.currentTimeMillis()-t>=healthTtl(previous)){geoStates.remove(url);healthTimes.remove(url);queueHealthSave();}}
@@ -221,6 +221,7 @@ public class MainActivity extends Activity {
  }
  void renderSettings(){if(settingsItems==null)return;for(Map.Entry<String,Button> e:settingsTabs.entrySet())styleTab(e.getValue(),e.getKey().equals(settingsTab));settingsItems.removeAllViews();settingsItems.addView(heading(settingsTab,20));switch(settingsTab){
   case "Playback":
+   stabilityRow("Enhanced buffering","buffer");stabilityRow("Automatic reconnection","reconnect");stabilityRow("Automatic source switching","failover");stabilityRow("Adaptive quality recovery","adaptive");stabilityRow("Live-edge recovery","live");stabilityRow("Prioritize reliable sources","health");stabilityRow("Pause background scans during playback","scan");stabilityRow("Playback watchdog","watchdog");
    settingRow("Preferred quality",qualityHeight==0?"Auto • adaptive resolution":"Up to "+qualityHeight+"p",()->chooseQuality());
    settingRow("Start in fullscreen",prefs.getBoolean("autoFullscreen",false)?"On":"Off",()->{prefs.edit().putBoolean("autoFullscreen",!prefs.getBoolean("autoFullscreen",false)).apply();renderSettings();});
    settingRow("Playback controls","Select or tap to reveal controls in fullscreen. Back exits fullscreen.",()->new AlertDialog.Builder(this).setTitle("Playback controls").setMessage("Menu toggles fullscreen. Select or tap the video to show controls. Back exits fullscreen, then returns to the channel list.").setPositiveButton("OK",null).show());break;
@@ -271,7 +272,7 @@ public class MainActivity extends Activity {
  final Runnable guideRefresh=()->loadGuide();
  void loadGuide(){handler.removeCallbacks(guideRefresh);String url=prefs.getString("epg",DEFAULT_GUIDE);if(url.isEmpty()){prefs.edit().remove("epg").apply();loadGuide();return;}if(guideLoading)return;guideLoading=true;guideStatus="Loading";updatePlayerGuide();new Thread(()->{try{Map<String,String> entries=new HashMap<>();String[] feeds=url.equals(DEFAULT_GUIDE)||url.endsWith("/epg_ripper_US1.xml.gz")?new String[]{DEFAULT_GUIDE,DEFAULT_GUIDE.replace("US2","US_SPORTS1"),DEFAULT_GUIDE.replace("US2","US_LOCALS1")}:new String[]{url};String error="";for(String feed:feeds){try{entries.putAll(Guide.download(feed,System.currentTimeMillis()));final Map<String,String> partial=new HashMap<>(entries);runOnUiThread(()->{if(destroyed)return;guide=partial;guideStatus="Loading remaining guides ("+partial.size()+" entries)";updatePlayerGuide();filter();});}catch(Exception ex){error=ex.toString();}}if(entries.isEmpty())throw new IOException("No guide entries: "+error);runOnUiThread(()->{guideLoading=false;if(destroyed)return;guide=entries;int matched=0;for(Playlist.Channel c:channels)if(guideFor(c)!=null)matched++;guideStatus=matched+" / "+channels.size()+" matched";updatePlayerGuide();filter();handler.postDelayed(guideRefresh,900000);});}catch(Exception e){runOnUiThread(()->{guideLoading=false;if(!destroyed){guideStatus="Unavailable: "+e.getClass().getSimpleName()+" "+String.valueOf(e.getMessage());updatePlayerGuide();filter();handler.postDelayed(guideRefresh,900000);}});}}).start();}
 
- void start(Playlist.Channel c){if(Playlist.ADULTS.equals(c.category)&&!adultsUnlocked)return;healthPlaybackActive=true;fullscreen=false;current=c;attempt=0;playing=true;resumePlayback=false;muted=false;captions=prefs.getBoolean("captions",true);qualityHeight=prefs.getInt("qualityHeight",0);playerScreen();if(prefs.getBoolean("autoFullscreen",false))setFullscreen(true);tryStream();}
+ void start(Playlist.Channel c){if(Playlist.ADULTS.equals(c.category)&&!adultsUnlocked)return;healthPlaybackActive=true;fullscreen=false;current=c;attempt=0;recoveryAttempts=0;reconnections=0;sourceSwitches=0;recoveryHeight=0;if(stability("health")){int best=Integer.MIN_VALUE;for(int i=0;i<c.urls.size();i++){String u=c.urls.get(i);int score=reliability.getOrDefault(u,0)-(cooldowns.getOrDefault(u,0L)>System.currentTimeMillis()?10000:0);if(score>best){best=score;attempt=i;}}}playing=true;resumePlayback=false;muted=false;captions=prefs.getBoolean("captions",true);qualityHeight=prefs.getInt("qualityHeight",0);playerScreen();if(prefs.getBoolean("autoFullscreen",false))setFullscreen(true);tryStream();}
  LinearLayout playerPanel(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(10),dp(6),dp(10),dp(6));panel.setBackgroundColor(0xdf0b1521);return panel;}
  void playerScreen(){
   root=column();setContentView(root);playerFrame=new FrameLayout(this);playerFrame.setBackgroundColor(0xff000000);root.addView(playerFrame,new LinearLayout.LayoutParams(-1,0,1));
@@ -313,38 +314,64 @@ public class MainActivity extends Activity {
   String[] names={"Auto","Up to 2160p","Up to 1080p","Up to 720p","Up to 480p","Up to 360p"};int[] heights={0,2160,1080,720,480,360};
   handler.removeCallbacks(hideOverlay);new AlertDialog.Builder(this).setTitle("Video quality (maximum)").setItems(names,(d,i)->{qualityHeight=heights[i];prefs.edit().putInt("qualityHeight",qualityHeight).apply();applyQuality();updatePlayerButtons();renderSettings();}).setOnDismissListener(d->showPlayerOverlay(false)).show();
  }
- void applyQuality(){if(engine==null)return;int width=qualityHeight==0?Integer.MAX_VALUE:qualityHeight*16/9;int height=qualityHeight==0?Integer.MAX_VALUE:qualityHeight;engine.setTrackSelectionParameters(engine.getTrackSelectionParameters().buildUpon().setMaxVideoSize(width,height).build());}
+ void applyQuality(){if(engine==null)return;int cap=recoveryHeight==0?qualityHeight:qualityHeight==0?recoveryHeight:Math.min(qualityHeight,recoveryHeight);int width=cap==0?Integer.MAX_VALUE:cap*16/9;int height=cap==0?Integer.MAX_VALUE:cap;engine.setTrackSelectionParameters(engine.getTrackSelectionParameters().buildUpon().setMaxVideoSize(width,height).build());}
  void cancelTimeout(){if(timeoutTask!=null){handler.removeCallbacks(timeoutTask);timeoutTask=null;}}
- void armTimeout(final int gen,final ExoPlayer target){cancelTimeout();timeoutTask=()->{if(playing&&gen==playGeneration&&target==engine&&target.getPlayWhenReady()&&target.getPlaybackState()!=Player.STATE_READY){if(current!=null&&attempt>=0&&attempt<current.urls.size())playbackFailed(current.urls.get(attempt));nextSource("Connection or buffering timed out");}};handler.postDelayed(timeoutTask,30000);}
- void releaseEngine(){++playGeneration;cancelTimeout();if(video!=null)video.setPlayer(null);ExoPlayer previous=engine;engine=null;if(previous!=null)previous.release();}
+ void armTimeout(final int gen,final ExoPlayer target){cancelTimeout();timeoutTask=()->{if(playing&&gen==playGeneration&&target==engine&&target.getPlayWhenReady()&&target.getPlaybackState()!=Player.STATE_READY){if(current!=null&&attempt>=0&&attempt<current.urls.size())playbackFailed(current.urls.get(attempt));recover("Connection or buffering timed out",false);}};handler.postDelayed(timeoutTask,45000);}
+ void releaseEngine(){if(reconnectTask!=null)handler.removeCallbacks(reconnectTask);if(watchdogTask!=null)handler.removeCallbacks(watchdogTask);++playGeneration;cancelTimeout();if(video!=null)video.setPlayer(null);ExoPlayer previous=engine;engine=null;if(previous!=null)previous.release();}
+ int recoveryAttempts=0,reconnections=0,sourceSwitches=0,recoveryHeight=0;
+ long lastPosition=-1,lastProgress=0;
+ final Map<String,Long> cooldowns=new HashMap<>();
+ final Map<String,Integer> reliability=new HashMap<>();
+ Runnable reconnectTask,watchdogTask;
+ boolean stability(String key){return prefs.getBoolean("stability."+key,true);}
+ void stabilityRow(String label,String key){settingRow(label,stability(key)?"On":"Off",()->{prefs.edit().putBoolean("stability."+key,!stability(key)).apply();renderSettings();});}
+ void recover(String reason,boolean permanent){
+  if(!playing||destroyed||healthPaused||current==null)return;
+  if(stability("reconnect")&&!permanent&&recoveryAttempts<3){
+   recoveryAttempts++;reconnections++;
+   if(stability("adaptive"))recoveryHeight=recoveryAttempts==1?720:480;
+   scheduleReconnect(reason,1000L*(1L<<recoveryAttempts));return;
+  }
+  if(attempt>=0&&attempt<current.urls.size()){String url=current.urls.get(attempt);cooldowns.put(url,System.currentTimeMillis()+300000L);reliability.put(url,reliability.getOrDefault(url,0)-2);}
+  recoveryAttempts=0;
+  if(stability("failover")){
+   int best=-1,score=Integer.MIN_VALUE;long now=System.currentTimeMillis();
+   for(int i=0;i<current.urls.size();i++){String u=current.urls.get(i);if(i==attempt||cooldowns.getOrDefault(u,0L)>now)continue;int rank=stability("health")?reliability.getOrDefault(u,0):0;if(rank>score){best=i;score=rank;}}
+   if(best>=0){attempt=best;sourceSwitches++;recoveryHeight=0;scheduleReconnect(reason,1000);return;}
+  }
+  if(stability("reconnect")&&!permanent){scheduleReconnect(reason,30000);return;}
+  releaseEngine();playerStatus.setText(reason+" • Use Next source to retry");updatePlayerButtons();
+ }
+ void scheduleReconnect(String reason,long delay){releaseEngine();final int gen=playGeneration;playerStatus.setText(reason+" • Reconnecting in "+delay/1000+"s");reconnectTask=()->{if(playing&&!destroyed&&!healthPaused&&gen==playGeneration)tryStream();};handler.postDelayed(reconnectTask,delay);}
+ void watch(final ExoPlayer target,final int gen){lastPosition=-1;lastProgress=android.os.SystemClock.elapsedRealtime();watchdogTask=new Runnable(){public void run(){if(!playing||destroyed||engine!=target||gen!=playGeneration)return;long now=android.os.SystemClock.elapsedRealtime(),pos=target.getCurrentPosition();if(!target.getPlayWhenReady()||pos!=lastPosition){lastProgress=now;lastPosition=pos;}else if(stability("watchdog")&&now-lastProgress>45000){recover("Playback stalled",false);return;}if(target.isPlaying()&&now-lastProgress<5000&&recoveryAttempts>0&&target.getTotalBufferedDuration()>15000){recoveryAttempts=0;recoveryHeight=0;applyQuality();}handler.postDelayed(this,5000);}};handler.postDelayed(watchdogTask,5000);}
  void tryStream(){
   if(!playing||destroyed||video==null||current==null||current.urls.isEmpty())return;
   releaseEngine();if(attempt<0)attempt=0;final int gen=playGeneration;String url=current.urls.get(attempt);playerStatus.setText("Connecting • Source "+(attempt+1)+"/"+current.urls.size());
   try{
    DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("ToadTV/0.2.21").setConnectTimeoutMs(12000).setReadTimeoutMs(18000);
    DefaultMediaSourceFactory mediaSources=new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this,http));
-   final ExoPlayer target=new ExoPlayer.Builder(this).setMediaSourceFactory(mediaSources).build();engine=target;video.setPlayer(target);
+   final ExoPlayer target=new ExoPlayer.Builder(this).setMediaSourceFactory(mediaSources).setLoadControl(stability("buffer")?new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(30000,60000,2500,5000).build():new androidx.media3.exoplayer.DefaultLoadControl.Builder().build()).build();engine=target;video.setPlayer(target);
    target.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);target.setHandleAudioBecomingNoisy(true);
    qualityHeight=prefs.getInt("qualityHeight",0);applyQuality();applyCaptions();target.setVolume(muted?0f:1f);updatePlayerButtons();
    target.addListener(new Player.Listener(){
     boolean active(){return playing&&gen==playGeneration&&engine==target&&!destroyed;}
     void render(){if(!active())return;VideoSize size=target.getVideoSize();String dimensions=size.width>0?" • "+size.width+"×"+size.height:"";String state=target.getPlaybackState()==Player.STATE_BUFFERING?"Buffering":target.isPlaying()?"Playing":target.getPlaybackState()==Player.STATE_READY?"Paused":"Connecting";playerStatus.setText(state+dimensions+" • Source "+(attempt+1)+"/"+current.urls.size());updatePlayerButtons();}
-    @Override public void onPlaybackStateChanged(int state){if(!active())return;if(state==Player.STATE_ENDED){handler.post(()->{if(active()){if(target.getDuration()==androidx.media3.common.C.TIME_UNSET)playbackFailed(url);nextSource("Stream ended");}});return;}if(state==Player.STATE_READY)cancelTimeout();else if(state==Player.STATE_BUFFERING&&target.getPlayWhenReady())armTimeout(gen,target);render();}
-    @Override public void onIsPlayingChanged(boolean value){if(active()&&value)recordPlaybackGeo(url,GeoAvailability.State.AVAILABLE);render();}
+    @Override public void onPlaybackStateChanged(int state){if(!active())return;if(state==Player.STATE_ENDED){handler.post(()->{if(active()){if(target.getDuration()==androidx.media3.common.C.TIME_UNSET)playbackFailed(url);recover("Stream ended",false);}});return;}if(state==Player.STATE_READY)cancelTimeout();else if(state==Player.STATE_BUFFERING&&target.getPlayWhenReady())armTimeout(gen,target);render();}
+    @Override public void onIsPlayingChanged(boolean value){if(active()&&value){recordPlaybackGeo(url,GeoAvailability.State.AVAILABLE);reliability.put(url,Math.min(20,reliability.getOrDefault(url,0)+1));cooldowns.remove(url);}render();}
     @Override public void onPlayWhenReadyChanged(boolean ready,int reason){if(!active())return;if(!ready)cancelTimeout();else if(target.getPlaybackState()==Player.STATE_BUFFERING)armTimeout(gen,target);render();}
     @Override public void onVideoSizeChanged(VideoSize size){render();}
     @Override public void onPlayerError(PlaybackException error){handler.post(()->{if(active()){
  boolean classified=false;Throwable cause=error;while(cause!=null){if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException){androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException response=(androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause;String body=response.responseBody==null?"":new String(response.responseBody,StandardCharsets.UTF_8);if(GeoAvailability.regionalDenial(response.responseCode,body))recordPlaybackGeo(url,GeoAvailability.State.RESTRICTED);else if(GeoAvailability.definitiveHttpFailure(response.responseCode))recordPlaybackGeo(url,GeoAvailability.State.OFFLINE);classified=true;break;}cause=cause.getCause();}
- if(!classified&&error.errorCode>=2000&&error.errorCode<4000)playbackFailed(url);nextSource("Playback error: "+error.getErrorCodeName());}});}
+ if(!classified&&error.errorCode>=2000&&error.errorCode<4000)playbackFailed(url);if(error.errorCode==PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW&&stability("live")){target.seekToDefaultPosition();target.prepare();return;}recover("Playback error: "+error.getErrorCodeName(),classified);}});}
    });
-   target.setMediaItem(MediaItem.fromUri(Uri.parse(url)));target.prepare();target.play();armTimeout(gen,target);
-  }catch(Exception e){handler.post(()->{if(playing&&gen==playGeneration)nextSource("Cannot open stream");});}
+   target.setMediaItem(MediaItem.fromUri(Uri.parse(url)));target.prepare();target.play();armTimeout(gen,target);watch(target,gen);
+  }catch(Exception e){handler.post(()->{if(playing&&gen==playGeneration)recover("Cannot open stream",false);});}
  }
  void nextSource(String reason){if(!playing)return;releaseEngine();if(attempt+1<current.urls.size()){attempt++;tryStream();}else{playerStatus.setText(reason+" • No more sources. Use Next source to retry.");attempt=-1;updatePlayerButtons();if(fullscreen)setFullscreen(false);}}
- void info(){handler.removeCallbacks(hideOverlay);int i=Math.max(0,attempt);new AlertDialog.Builder(this).setTitle("Stream diagnostics").setMessage("Channel: "+displayName(current)+"\nID: "+current.id+"\nCategory: "+current.category+"\nOriginal group: "+current.group+"\nSource: "+Playlist.redact(current.urls.get(i))+"\nAvailable sources: "+current.urls.size()+"\nPlayback engine: Media3 ExoPlayer 1.8.0\nQuality cap: "+(qualityHeight==0?"Auto":qualityHeight+"p")+"\n"+playerStatus.getText()).setPositiveButton("OK",null).setOnDismissListener(d->showPlayerOverlay(false)).show();}
+ void info(){handler.removeCallbacks(hideOverlay);int i=Math.max(0,attempt);new AlertDialog.Builder(this).setTitle("Stream diagnostics").setMessage("Channel: "+displayName(current)+"\nID: "+current.id+"\nCategory: "+current.category+"\nOriginal group: "+current.group+"\nSource: "+Playlist.redact(current.urls.get(i))+"\nAvailable sources: "+current.urls.size()+"\nPlayback engine: Media3 ExoPlayer 1.8.0\nQuality cap: "+(qualityHeight==0?"Auto":qualityHeight+"p")+"\nReconnects: "+reconnections+"\nSource switches: "+sourceSwitches+"\nBuffered: "+(engine==null?0:engine.getTotalBufferedDuration()/1000)+"s\n"+playerStatus.getText()).setPositiveButton("OK",null).setOnDismissListener(d->showPlayerOverlay(false)).show();}
  void stopToHome(){healthPlaybackActive=false;handler.removeCallbacks(hideOverlay);if(fullscreen)setFullscreen(false);resumePlayback=false;playing=false;releaseEngine();video=null;playerFrame=null;playerTop=null;playerBottom=null;playButton=null;channelScreen();}
  @Override public void onBackPressed(){if(fullscreen)setFullscreen(false);else if(playing)stopToHome();else if(!browsingCategories)home();else super.onBackPressed();}
  @Override protected void onStart(){super.onStart();healthPaused=false;if(!channels.isEmpty())loadGuide();updateScanKeepAwake();if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
- @Override protected void onStop(){super.onStop();healthPaused=true;updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing&&engine!=null){resumePlayback=engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
+ @Override protected void onStop(){super.onStop();healthPaused=true;updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing){resumePlayback=engine==null||engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
  @Override protected void onDestroy(){saveHealthCache();destroyed=true;updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
