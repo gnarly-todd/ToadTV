@@ -127,6 +127,17 @@ public class MainActivity extends Activity {
  }
  void queueHealthSave(){if(healthSaveScheduled)return;healthSaveScheduled=true;handler.postDelayed(saveHealthTask,5000);}
  void updateHealth(String url,GeoAvailability.State state){if(state==GeoAvailability.State.UNKNOWN||state==GeoAvailability.State.UNREACHABLE)return;if(state==GeoAvailability.State.AVAILABLE)recentHealthyAt=System.currentTimeMillis();geoStates.put(url,state);healthTimes.put(url,System.currentTimeMillis());queueHealthSave();}
+ // Keep both foreground windows awake while stream probes are outstanding.
+ void updateScanKeepAwake(){
+  boolean keep=!destroyed&&!healthPaused&&geoPending>0;
+  setScanWindowAwake(getWindow(),keep);
+  if(settingsDialog!=null)setScanWindowAwake(settingsDialog.getWindow(),keep);
+ }
+ void setScanWindowAwake(Window window,boolean keep){
+  if(window==null)return;
+  if(keep)window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+ }
  void scanGeoChannels(boolean force){
   final int generation=++geoGeneration;geoStates.clear();healthTimes.clear();playbackGeoStates.clear();
   LinkedHashSet<String> urls=new LinkedHashSet<>();
@@ -136,7 +147,7 @@ public class MainActivity extends Activity {
   android.content.SharedPreferences store=getSharedPreferences("stream-health-v3",0);long now=System.currentTimeMillis();
   final ArrayList<String> work=new ArrayList<>();
   for(String url:urls){boolean fresh=false;try{String[] saved=store.getString(healthKey(url),"").split(":",2);GeoAvailability.State state=GeoAvailability.State.valueOf(saved[0]);long t=Long.parseLong(saved[1]);fresh=state!=GeoAvailability.State.UNKNOWN&&now>=t&&now-t<healthTtl(state);if(fresh){geoStates.put(url,state);healthTimes.put(url,t);}}catch(Exception ignored){}if(force||!fresh)work.add(url);}
-  geoPending=work.size();auditTotal=work.size();auditDone=0;auditRunning=!work.isEmpty();
+  geoPending=work.size();auditTotal=work.size();auditDone=0;auditRunning=!work.isEmpty();updateScanKeepAwake();
   final java.util.concurrent.atomic.AtomicInteger index=new java.util.concurrent.atomic.AtomicInteger();
   for(int worker=0;worker<Math.min(6,work.size());worker++){final int workerId=worker;geoPool.execute(()->{
    while(!Thread.currentThread().isInterrupted()&&generation==geoGeneration){if(healthPaused||(healthPlaybackActive&&workerId>=2)){try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}continue;}int i=index.getAndIncrement();if(i>=work.size())return;String url=work.get(i);GeoAvailability.State result=GeoAvailability.probe(url);
@@ -144,7 +155,7 @@ public class MainActivity extends Activity {
      GeoAvailability.State effective=result==GeoAvailability.State.UNREACHABLE?(networkValidated()?GeoAvailability.State.OFFLINE:GeoAvailability.State.UNKNOWN):result;
      if(effective!=GeoAvailability.State.UNKNOWN)updateHealth(url,effective);else {GeoAvailability.State previous=geoStates.get(url);Long t=healthTimes.get(url);if(previous!=null&&t!=null&&System.currentTimeMillis()-t>=healthTtl(previous)){geoStates.remove(url);healthTimes.remove(url);queueHealthSave();}}
     }
-    geoPending=Math.max(0,geoPending-1);auditDone++;if(geoPending==0){auditRunning=false;saveHealthCache();if(settingsItems!=null)renderSettings();}scheduleGeoRefresh();});
+    geoPending=Math.max(0,geoPending-1);auditDone++;if(geoPending==0){auditRunning=false;updateScanKeepAwake();saveHealthCache();if(settingsItems!=null)renderSettings();}scheduleGeoRefresh();});
    }});}
  }
  void recordPlaybackGeo(String url,GeoAvailability.State state){if(state==GeoAvailability.State.UNKNOWN)return;updateHealth(url,state);playbackGeoStates.add(url);if(playing&&current!=null&&playerTitle!=null)playerTitle.setText(displayName(current));scheduleGeoRefresh();}
@@ -200,7 +211,7 @@ public class MainActivity extends Activity {
   panel.addView(heading("Settings",25));LinearLayout tabs=row();
   for(String tab:new String[]{"General","Playback","Appearance","About"}){Button b=button(tab,v->{settingsTab=tab;renderSettings();});settingsTabs.put(tab,b);addButton(tabs,b);}panel.addView(tabs);
   ScrollView scroll=new ScrollView(this);settingsItems=new LinearLayout(this);settingsItems.setOrientation(1);scroll.addView(settingsItems,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  qualityHeight=prefs.getInt("qualityHeight",0);settingsTab="General";renderSettings();settingsDialog.setOnDismissListener(d->{settingsDialog=null;settingsItems=null;settingsTabs.clear();if("Settings".equals(activeNav))updateNav(previousTab);filter();});settingsDialog.show();Window w=settingsDialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
+  qualityHeight=prefs.getInt("qualityHeight",0);settingsTab="General";renderSettings();settingsDialog.setOnDismissListener(d->{settingsDialog=null;settingsItems=null;settingsTabs.clear();if("Settings".equals(activeNav))updateNav(previousTab);filter();});settingsDialog.show();updateScanKeepAwake();Window w=settingsDialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
  }
  void settingRow(String label,String description,Runnable action){
   LinearLayout item=row();item.setPadding(dp(14),dp(10),dp(14),dp(10));item.setBackground(interactive(CARD,false));item.setFocusable(true);item.setClickable(true);item.setMinimumHeight(dp(66));
@@ -310,7 +321,7 @@ public class MainActivity extends Activity {
  void info(){handler.removeCallbacks(hideOverlay);int i=Math.max(0,attempt);new AlertDialog.Builder(this).setTitle("Stream diagnostics").setMessage("Channel: "+displayName(current)+"\nID: "+current.id+"\nCategory: "+current.category+"\nOriginal group: "+current.group+"\nSource: "+Playlist.redact(current.urls.get(i))+"\nAvailable sources: "+current.urls.size()+"\nPlayback engine: Media3 ExoPlayer 1.8.0\nQuality cap: "+(qualityHeight==0?"Auto":qualityHeight+"p")+"\n"+playerStatus.getText()).setPositiveButton("OK",null).setOnDismissListener(d->showPlayerOverlay(false)).show();}
  void stopToHome(){healthPlaybackActive=false;handler.removeCallbacks(hideOverlay);if(fullscreen)setFullscreen(false);resumePlayback=false;playing=false;releaseEngine();video=null;playerFrame=null;playerTop=null;playerBottom=null;playButton=null;channelScreen();}
  @Override public void onBackPressed(){if(fullscreen)setFullscreen(false);else if(playing)stopToHome();else if(!browsingCategories)home();else super.onBackPressed();}
- @Override protected void onStart(){super.onStart();healthPaused=false;if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
- @Override protected void onStop(){super.onStop();healthPaused=true;handler.removeCallbacks(hideOverlay);if(playing&&engine!=null){resumePlayback=engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
- @Override protected void onDestroy(){saveHealthCache();destroyed=true;resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+ @Override protected void onStart(){super.onStart();healthPaused=false;updateScanKeepAwake();if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
+ @Override protected void onStop(){super.onStop();healthPaused=true;updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing&&engine!=null){resumePlayback=engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
+ @Override protected void onDestroy(){saveHealthCache();destroyed=true;updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
