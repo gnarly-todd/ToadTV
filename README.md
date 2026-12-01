@@ -114,3 +114,6 @@ Channel availability and metadata depend on playlist providers. Generic network 
 
 ### 0.2.8
 Local affiliate channel titles include city and US state abbreviation when supplied by channel metadata. Unknown locations remain unchanged; channel IDs and favorites are preserved.
+
+### 0.2.9
+Fallback US station call-sign market lookup for local titles when provider city/state metadata is missing. Market cities may differ from FCC cities of license.

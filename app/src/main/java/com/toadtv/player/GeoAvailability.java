@@ -34,7 +34,7 @@ public final class GeoAvailability {
   if(System.nanoTime()>=deadline||depth>3||!Playlist.valid(address)||Thread.currentThread().isInterrupted()||!visited.add(address))return State.UNKNOWN;
   HttpURLConnection h=null;
   try{
-   h=(HttpURLConnection)new URL(address).openConnection();int remaining=(int)Math.max(1,Math.min(timeout,java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())));h.setConnectTimeout(remaining);h.setReadTimeout(remaining);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.8");h.setRequestProperty("Accept-Encoding","identity");
+   h=(HttpURLConnection)new URL(address).openConnection();int remaining=(int)Math.max(1,Math.min(timeout,java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())));h.setConnectTimeout(remaining);h.setReadTimeout(remaining);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.9");h.setRequestProperty("Accept-Encoding","identity");
    int code=h.getResponseCode();String type=h.getContentType();type=type==null?"":type.toLowerCase(Locale.ROOT);String finalUrl=h.getURL().toString();boolean success=code>=200&&code<300;
    try(InputStream in=success?h.getInputStream():h.getErrorStream()){
     if(in==null)return definitiveHttpFailure(code)?State.OFFLINE:State.UNKNOWN;
