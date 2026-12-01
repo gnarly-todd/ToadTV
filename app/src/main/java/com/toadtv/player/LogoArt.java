@@ -20,22 +20,22 @@ final class LogoArt extends Drawable {
   fill(tone);
   switch(category){
    case 0:c.drawCircle(32,32,26,p);label(c,"abc",25,33,0xff0b1521);break;
-   case 1:Path eye=new Path();eye.moveTo(3,32);eye.quadTo(32,-1,61,32);eye.quadTo(32,65,3,32);c.drawPath(eye,p);fill(0xff0b1521);c.drawCircle(32,32,16,p);fill(tone);c.drawCircle(32,32,10,p);break;
-   case 2:label(c,"FOX",25,31,tone);stroke(tone,3);c.drawLine(9,47,55,47,p);break;
+   case 1:label(c,"CBS",25,32,tone);break;
+   case 2:label(c,"FOX",25,32,0xff00a9e8);break;
    case 3:for(int i=0;i<6;i++){c.save();c.rotate(-75+i*30,32,44);fill(new int[]{0xfff5c74b,0xfff39135,0xffed5260,0xffa76bd7,0xff5599f6,0xff4dcc80}[i]);c.drawOval(26,9,38,36,p);c.restore();}fill(tone);c.drawCircle(32,46,4,p);break;
-   case 4:tv(c);label(c,"USA",16,30,tone);break;
-   case 5:tv(c);fill(tone);path(c,26,20,43,31,26,42);break;
-   case 6:stroke(tone,3);c.drawCircle(32,32,25,p);c.drawArc(2,10,32,54,-70,140,false,p);c.drawArc(32,10,62,54,110,140,false,p);break;
-   case 7:stroke(tone,3);c.drawCircle(32,32,25,p);c.drawLine(7,32,57,32,p);c.drawLine(32,7,32,57,p);c.drawArc(3,6,39,58,-90,180,false,p);c.drawArc(25,6,61,58,90,180,false,p);break;
-   case 8:c.save();c.rotate(-35,32,32);stroke(tone,3);c.drawOval(7,17,57,47,p);c.drawLine(18,32,46,32,p);for(int i=22;i<=42;i+=5)c.drawLine(i,27,i,37,p);c.restore();break;
-   case 9:stroke(tone,4);c.drawLine(47,7,24,45,p);c.drawLine(24,45,9,45,p);fill(tone);c.drawOval(35,43,59,53,p);break;
+   case 4:label(c,"USA",25,32,tone);break;
+   case 5:fill(0xffe34c38);path(c,12,24,52,24,46,57,18,57);fill(0xfff5f5f5);path(c,19,24,25,24,28,57,23,57);path(c,31,24,37,24,35,57,29,57);path(c,43,24,49,24,41,57,36,57);fill(0xffffe2a5);for(int i=0;i<5;i++)c.drawCircle(14+i*9,19-(i%2)*6,7,p);break;
+   case 6:fill(0xff123a70);c.drawRoundRect(3,15,61,49,4,4,p);fill(0xffc52039);c.drawRoundRect(35,15,61,49,4,4,p);fill(0xfff5f5f5);c.drawCircle(12,26,3,p);c.drawCircle(34,23,6,p);path(c,29,29,39,29,47,43,39,43,35,36,27,46,17,46,26,34,16,29,19,25);stroke(0xfff5f5f5,2);c.drawRoundRect(3,15,61,49,4,4,p);break;
+   case 7:fill(0xff17488a);c.drawRoundRect(18,3,46,61,4,4,p);fill(0xffc92a42);c.drawRoundRect(32,3,46,61,4,4,p);fill(0xfff5f5f5);c.drawCircle(31,14,5,p);path(c,27,20,34,20,38,34,34,40,38,54,33,54,28,41,24,54,20,54,25,33,20,27,23,23);c.drawCircle(39,33,4,p);stroke(0xfff5f5f5,2);c.drawRoundRect(18,3,46,61,4,4,p);break;
+   case 8:fill(0xfff5f5f5);path(c,9,8,22,11,32,5,42,11,55,8,55,35,49,47,32,60,15,47,9,35);fill(0xff18375d);path(c,13,13,23,16,32,10,41,16,51,13,51,29,13,29);label(c,"★",17,20,0xfff5f5f5);label(c,"NFL",20,38,0xffb71d35);break;
+   case 9:fill(0xffe4e9ef);path(c,7,7,20,12,32,5,44,12,57,7,54,37,47,49,32,60,17,49,10,37);fill(0xff101820);path(c,12,13,21,17,32,11,43,17,52,13,49,35,43,46,32,54,21,46,15,35);c.save();c.rotate(-18,32,32);label(c,"NHL",19,32,0xfff5f5f5);c.restore();break;
    case 10:stroke(tone,3);c.drawCircle(32,32,25,p);fill(tone);path(c,32,21,43,29,39,42,25,42,21,29);stroke(tone,2.5f);c.drawLine(32,21,32,7,p);c.drawLine(43,29,56,25,p);c.drawLine(39,42,47,52,p);c.drawLine(25,42,17,52,p);c.drawLine(21,29,8,25,p);break;
    case 11:stroke(tone,3);c.drawArc(8,8,56,56,210,120,false,p);c.drawArc(17,17,47,47,210,120,false,p);c.drawArc(8,8,56,56,30,120,false,p);c.drawArc(17,17,47,47,30,120,false,p);fill(tone);c.drawCircle(32,32,6,p);break;
    case 12:stroke(tone,3);c.drawRoundRect(5,12,59,52,7,7,p);fill(tone);c.drawCircle(32,32,9,p);break;
    case 13:stroke(tone,3);c.drawRoundRect(9,27,55,53,4,4,p);c.drawLine(9,37,55,37,p);c.save();c.rotate(-12,10,26);c.drawRoundRect(9,15,55,26,2,2,p);for(int i=15;i<53;i+=12)c.drawLine(i,15,i+6,26,p);c.restore();break;
-   case 14:tv(c);label(c,"24/7",16,31,tone);break;
+   case 14:tv(c);stroke(tone,3);c.drawLine(32,13,20,3,p);c.drawLine(32,13,44,3,p);break;
    case 15:stroke(tone,3);c.drawCircle(32,32,25,p);c.drawOval(20,7,44,57,p);c.drawLine(7,32,57,32,p);c.drawArc(8,12,56,34,0,180,false,p);c.drawArc(8,30,56,52,180,180,false,p);break;
-   case 16:stroke(tone,4);c.drawRoundRect(12,28,52,57,6,6,p);c.drawArc(20,7,44,44,180,180,false,p);fill(tone);c.drawCircle(32,40,4,p);c.drawRect(30,40,34,49,p);break;
+   case 16:stroke(tone,5);c.drawArc(19,6,45,43,180,180,false,p);fill(tone);c.drawRoundRect(10,27,54,58,6,6,p);fill(0xff542b36);c.drawCircle(32,39,4,p);c.drawRect(30,39,34,49,p);break;
    default:tv(c);fill(tone);path(c,26,20,43,31,26,42);
   }c.restore();}
  @Override public void setAlpha(int a){p.setAlpha(a);invalidateSelf();}
@@ -44,7 +44,7 @@ final class LogoArt extends Drawable {
  @Override public int getIntrinsicWidth(){return 64;}
  @Override public int getIntrinsicHeight(){return 64;}
  static int index(String name){for(int i=0;i<Playlist.CATEGORIES.length;i++)if(Playlist.CATEGORIES[i].equals(name))return i;return -1;}
- static int tone(int i){return i<0?0xffa6bacb:i<6?0xff14b8a6:i<13?0xff8df950:i<15?0xff82aaff:i==15?0xffbdabff:0xffffa3a3;}
+ static int tone(int i){return i==16?0xffffa3a3:0xfff5f7fa;}
  static Bitmap decode(byte[] data)throws Exception {
   BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,opt);
   Bitmap bitmap=null;

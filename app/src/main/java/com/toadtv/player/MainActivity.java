@@ -199,7 +199,7 @@ public class MainActivity extends Activity {
  void fetchLogo(String url){
   Long failedAt=logoFailed.get(url);if(failedAt!=null&&System.currentTimeMillis()-failedAt<300000L)return;
   if(destroyed||!logoPending.add(url))return;
-  try{logoPool.execute(()->{Bitmap bitmap=null;try{HttpURLConnection h=(HttpURLConnection)new URL(normalizedLogoUrl(url)).openConnection();h.setConnectTimeout(5500);h.setReadTimeout(6500);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.13 (Android; channel logos)");h.setRequestProperty("Accept","image/*,application/octet-stream;q=0.8,*/*;q=0.2");
+  try{logoPool.execute(()->{Bitmap bitmap=null;try{HttpURLConnection h=(HttpURLConnection)new URL(normalizedLogoUrl(url)).openConnection();h.setConnectTimeout(5500);h.setReadTimeout(6500);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.14 (Android; channel logos)");h.setRequestProperty("Accept","image/*,application/octet-stream;q=0.8,*/*;q=0.2");
    try{if(h.getResponseCode()==200){try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] a=new byte[8192];int n;while((n=in.read(a))!=-1){if(out.size()+n>2000000)throw new IOException("Logo too large");out.write(a,0,n);}bitmap=LogoArt.decode(out.toByteArray());}}}finally{h.disconnect();}}catch(Exception ignored){}
    final Bitmap result=bitmap;runOnUiThread(()->{logoPending.remove(url);if(destroyed)return;if(result==null){if(logoFailed.size()>512)logoFailed.clear();logoFailed.put(url,System.currentTimeMillis());}else{logoFailed.remove(url);logos.put(url,result);}scheduleLogoRefresh();});
   });}catch(RejectedExecutionException e){logoPending.remove(url);}
@@ -231,7 +231,7 @@ public class MainActivity extends Activity {
    settingRow("Channel logos",prefs.getString("logos","on").equals("on")?"On":"Off",()->{boolean on=prefs.getString("logos","on").equals("on");prefs.edit().putString("logos",on?"off":"on").apply();filter();renderSettings();});
    settingRow("Home screen","Category browser • enabled, non-empty categories",()->{settingsDialog.dismiss();home();});break;
   case "About":
-   settingRow("ToadTV 0.2.13","Media3 ExoPlayer • Android and Fire TV",()->new AlertDialog.Builder(this).setTitle("ToadTV 0.2.13").setMessage("No account, telemetry or app-inserted ads. Use only authorized streams. Availability varies by source and location.").setPositiveButton("OK",null).show());
+   settingRow("ToadTV 0.2.14","Media3 ExoPlayer • Android and Fire TV",()->new AlertDialog.Builder(this).setTitle("ToadTV 0.2.14").setMessage("No account, telemetry or app-inserted ads. Use only authorized streams. Availability varies by source and location.").setPositiveButton("OK",null).show());
    settingRow("Source policy","Public and user-provided authorized streams only",()->new AlertDialog.Builder(this).setTitle("Source policy").setMessage("Geo-blocked channels are hidden when all sources explicitly report a regional restriction. Uncertain checks remain visible. No geographic restriction bypass.").setPositiveButton("OK",null).show());break;
   default:
    settingRow("Playlist sources","Choose enabled public M3U sources",()->sourceSettings());settingRow("Custom playlists","Add, remove or edit multiple public M3U URLs",()->customPlaylists());settingRow("Stream health check",auditRunning?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels",()->audit());settingRow("Adults Only PIN","Set or change local parental PIN",()->adultPin(()->setAdultPin(true)));settingRow("XMLTV guide","Configure the optional program guide URL",()->editUrl("Public XMLTV guide URL","epg",()->loadGuide()));settingRow("Refresh channels","Reload the library and recheck all stream availability",()->refresh(true));settingRow("Refresh program guide","Reload now and next information",()->loadGuide());
@@ -303,7 +303,7 @@ public class MainActivity extends Activity {
   if(!playing||destroyed||video==null||current==null||current.urls.isEmpty())return;
   releaseEngine();if(attempt<0)attempt=0;final int gen=playGeneration;String url=current.urls.get(attempt);playerStatus.setText("Connecting • Source "+(attempt+1)+"/"+current.urls.size());
   try{
-   DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("ToadTV/0.2.13").setConnectTimeoutMs(12000).setReadTimeoutMs(18000);
+   DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("ToadTV/0.2.14").setConnectTimeoutMs(12000).setReadTimeoutMs(18000);
    DefaultMediaSourceFactory mediaSources=new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this,http));
    final ExoPlayer target=new ExoPlayer.Builder(this).setMediaSourceFactory(mediaSources).build();engine=target;video.setPlayer(target);
    target.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);target.setHandleAudioBecomingNoisy(true);

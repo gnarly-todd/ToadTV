@@ -129,3 +129,6 @@ Remove accidental Markdown from Java source; retain strict US filtering and addi
 
 ### 0.2.13
 Route ABC/CBS/FOX/NBC broadcast feeds into network categories and infer known broadcast markets from names; preserve location during merging.
+
+### 0.2.14
+Refresh bundled category vector artwork to match the mockup: network wordmarks, league-inspired marks, popcorn, white pictograms and pink lock.
