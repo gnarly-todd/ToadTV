@@ -26,8 +26,9 @@ public final class Playlist {
  private static final String MOVIES="24/7 Movies";
  private static final String SHOWS="24/7 Shows";
  private static final String FOREIGN="Foreign";
- private static final String ADULTS="Adults Only";
- public static final String[] CATEGORIES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL,USA_LOCAL,USA_ENTERTAINMENT,MLB,NBA,NFL,NHL,SOCCER,USA_SPORTS,MOVIES,SHOWS,FOREIGN,ADULTS};
+ public static final String ADULTS="Adults Only";
+ public static final String EVENTS="Live Events / PPV";
+ public static final String[] CATEGORIES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL,USA_LOCAL,USA_ENTERTAINMENT,MLB,NBA,NFL,NHL,SOCCER,USA_SPORTS,EVENTS,MOVIES,SHOWS,FOREIGN,ADULTS};
  private static final String[] LOCAL_AFFILIATES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL};
  private static final Pattern COUNTRY_ID=Pattern.compile("\\.([a-z]{2})(?:@[^ ]*)?$",Pattern.CASE_INSENSITIVE);
  private static final Pattern CALL_SIGN=Pattern.compile("(?i)(?:^|[^A-Za-z0-9])([WK][A-Z]{2,3})(?:[- ]?(?:DT|TV|LD|CD)(?:\\d+)?)?(?=$|[^A-Za-z0-9])");
@@ -62,7 +63,8 @@ public final class Playlist {
  public static String classify(String group,String name){return classify(group,name,"","","");}
  public static String classify(String group,String name,String id,String explicitCountry,String sourceCountry){
   String g=norm(group),n=norm(GeoAvailability.clean(name)),c=country(id,explicitCountry,sourceCountry),both=g+n;
-  if(has(g,"adult","adults only","adult only","xxx","18 plus","18+","porn","erotic")||has(n,"adults only","adult only","xxx","18 plus")||g.trim().equals("18"))return ADULTS;
+  if(has(g,"adult","adults only","adult only","xxx","18 plus","18+","porn","erotic")||has(n,"adults only","adult only","xxx","18 plus")||g.trim().equals("18")||has(g,"nsfw"))return ADULTS;
+  if(has(both,"ppv","pay per view","live events","live event","event feeds","special events"))return EVENTS;
   // Named leagues take precedence over generic sports and foreign buckets.
   if(has(n,"nfl","nflnetwork","nfl redzone","nfl red zone","national football league")||has(g,"nfl","national football league"))return NFL;
   if(has(n,"nhl","nhlnetwork","national hockey league")||has(g,"nhl","national hockey league"))return NHL;
@@ -87,7 +89,7 @@ public final class Playlist {
   if(has(g,"series","tv series","shows","24 7 shows","sitcom","soap","telenovela")||has(n,"24 7 shows","tv series")||(continuous&&!has(both,"news","weather","music","radio")))return SHOWS;
   return USA_ENTERTAINMENT;
  }
- private static int rank(String c){if(c.equals(ADULTS))return 100;if(c.equals(FOREIGN))return 70;for(String local:LOCAL_AFFILIATES)if(c.equals(local))return 90;if(c.equals(MLB)||c.equals(NBA)||c.equals(NFL)||c.equals(NHL)||c.equals(SOCCER))return 95;if(c.equals(USA_LOCAL))return 65;if(c.equals(USA_SPORTS))return 60;if(c.equals(MOVIES)||c.equals(SHOWS))return 55;return 0;}
+ private static int rank(String c){if(c.equals(ADULTS))return 100;if(c.equals(EVENTS))return 96;if(c.equals(FOREIGN))return 70;for(String local:LOCAL_AFFILIATES)if(c.equals(local))return 90;if(c.equals(MLB)||c.equals(NBA)||c.equals(NFL)||c.equals(NHL)||c.equals(SOCCER))return 95;if(c.equals(USA_LOCAL))return 65;if(c.equals(USA_SPORTS))return 60;if(c.equals(MOVIES)||c.equals(SHOWS))return 55;return 0;}
  static final Pattern ATTR=Pattern.compile("([\\w-]+)=\"([^\"]*)\"");
  static Map<String,String> attrs(String line){Map<String,String> a=new HashMap<>();Matcher m=ATTR.matcher(line);while(m.find())a.put(m.group(1),m.group(2));return a;}
  static String attr(Map<String,String> a,String key){String v=a.get(key);return v==null?"":v;}
@@ -95,7 +97,7 @@ public final class Playlist {
  public static boolean valid(String s){try{URI u=new URI(s);return ("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme()))&&u.getHost()!=null&&u.getUserInfo()==null;}catch(Exception e){return false;}}
  public static List<Channel> parse(String text) throws IOException {return parse(text,"");}
  public static List<Channel> parse(String text,String sourceCountry) throws IOException {
-  ArrayList<Channel> out=new ArrayList<>(); BufferedReader r=new BufferedReader(new StringReader(text));String l;Channel c=null;while((l=r.readLine())!=null){l=l.trim();if(l.startsWith("#EXTINF:")){int p=comma(l);Map<String,String>a=attrs(p<0?l:l.substring(0,p));String n=p<0?attr(a,"tvg-name"):l.substring(p+1).trim();String g=attr(a,"group-title");c=new Channel(n.isEmpty()?"Unnamed":n,attr(a,"tvg-id"),g.isEmpty()?"Other":g,attr(a,"tvg-logo"),attr(a,"tvg-country"),sourceCountry);}else if(c!=null&&!l.isEmpty()&&!l.startsWith("#")){if(valid(l)){c.urls.add(l);out.add(c);}c=null;}}return out;
+  ArrayList<Channel> out=new ArrayList<>(); BufferedReader r=new BufferedReader(new StringReader(text));String l;Channel c=null;while((l=r.readLine())!=null){l=l.trim();if(l.startsWith("#EXTINF:")){int p=comma(l);Map<String,String>a=attrs(p<0?l:l.substring(0,p));String n=p<0?attr(a,"tvg-name"):l.substring(p+1).trim();String g=attr(a,"group-title");c=new Channel(n.isEmpty()?"Unnamed":n,attr(a,"tvg-id"),g.isEmpty()?"Other":g,attr(a,"tvg-logo"),attr(a,"tvg-country"),sourceCountry);if("true".equalsIgnoreCase(attr(a,"is_nsfw"))||"true".equalsIgnoreCase(attr(a,"tvg-nsfw"))||"1".equals(attr(a,"is_nsfw")))c.category=ADULTS;}else if(c!=null&&!l.isEmpty()&&!l.startsWith("#")){if(valid(l)){c.urls.add(l);out.add(c);}c=null;}}return out;
  }
  private static int root(int[] parent,int i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
  private static void join(int[] parent,int a,int b){int x=root(parent,a),y=root(parent,b);if(x!=y)parent[Math.max(x,y)]=Math.min(x,y);}
@@ -105,6 +107,6 @@ public final class Playlist {
   Map<Integer,Channel> m=new LinkedHashMap<>();for(int i=0;i<input.size();i++){Channel c=input.get(i);int key=root(parent,i);Channel old=m.get(key);if(old==null)m.put(key,c);else{for(String u:c.urls)if(!old.urls.contains(u))old.urls.add(u);old.geoTagged|=c.geoTagged;if(old.logo.isEmpty())old.logo=c.logo;if(rank(c.category)>rank(old.category))old.category=c.category;}}
   ArrayList<Channel> a=new ArrayList<>(m.values());Collections.sort(a,(x,y)->x.name.compareToIgnoreCase(y.name));return a;
  }
- public static String download(String address,int max) throws IOException {if(!valid(address))throw new IOException("Invalid HTTP(S) URL");HttpURLConnection h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(12000);h.setReadTimeout(18000);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.0");try{int code=h.getResponseCode();if(code!=200)throw new IOException("HTTP "+code);try(InputStream raw=h.getInputStream();InputStream in=address.endsWith(".gz")?new java.util.zip.GZIPInputStream(raw):raw;ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(o.size()+n>max)throw new IOException("Download too large");o.write(b,0,n);}return new String(o.toByteArray(),StandardCharsets.UTF_8);}}finally{h.disconnect();}}
+ public static String download(String address,int max) throws IOException {if(!valid(address))throw new IOException("Invalid HTTP(S) URL");HttpURLConnection h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(12000);h.setReadTimeout(18000);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.1");try{int code=h.getResponseCode();if(code!=200)throw new IOException("HTTP "+code);try(InputStream raw=h.getInputStream();InputStream in=address.endsWith(".gz")?new java.util.zip.GZIPInputStream(raw):raw;ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(o.size()+n>max)throw new IOException("Download too large");o.write(b,0,n);}return new String(o.toByteArray(),StandardCharsets.UTF_8);}}finally{h.disconnect();}}
  public static String redact(String address){try{URI u=new URI(address);return u.getScheme()+"://"+u.getHost()+(u.getPort()==-1?"":":"+u.getPort())+"/[path hidden]";}catch(Exception e){return "[URL hidden]";}}
 }

@@ -1,12 +1,12 @@
 # ToadTV
 
-**Version 0.2.0 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.2.1 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
 ## Design & navigation
 
-ToadTV uses a charcoal/navy interface, lime focus indicators, teal accents, a custom toad-and-TV mascot, branded launcher icon and Fire TV banner. The category-first browser keeps the original 16 exclusive categories in the same order. Category tiles are color-coded by programming group, with actual channel counts. Home, Favorites, Search and Settings are accessible from a consistent navigation bar. Channel rows show source logos when available, favorites, category and optional guide data, without invented channel numbers or playback metadata.
+ToadTV uses a charcoal/navy interface, lime focus indicators, teal accents, a custom toad-and-TV mascot, branded launcher icon and Fire TV banner. The category-first browser keeps the 17 exclusive categories in the same order. Category tiles are color-coded by programming group, with actual channel counts. Home, Favorites, Search and Settings are accessible from a consistent navigation bar. Channel rows show source logos when available, favorites, category and optional guide data, without invented channel numbers or playback metadata.
 
 The player uses a cinematic overlay with source selection, adaptive quality, favorites, mute, closed-caption preference, and fullscreen controls. In fullscreen, controls hide automatically; Select, arrow keys or tapping the video reveals them, Menu toggles fullscreen and Back exits fullscreen. Playback settings include a preferred resolution and an optional fullscreen-on-start preference. Settings are organized into General, Playback, Appearance and About.
 
@@ -25,7 +25,7 @@ ToadTV opens to the category browser, with channel counts and a remote-friendly 
 
 ## Channel categories
 
-The category browser displays all 16 categories in this order, with channel counts:
+The category browser displays all 17 categories in this order, with channel counts:
 
 1. ABC Local Networks
 2. CBS Local Networks
@@ -39,12 +39,25 @@ The category browser displays all 16 categories in this order, with channel coun
 10. NHL
 11. Soccer
 12. USA Sports Networks
-13. 24/7 Movies
-14. 24/7 Shows
-15. Foreign
-16. Adults Only
+13. Live Events / PPV
+14. 24/7 Movies
+15. 24/7 Shows
+16. Foreign
+17. Adults Only
 
 Local affiliates are identified using network labels and known call signs. National news channels are not local affiliates. League-specific and soccer channels take priority over general sports; known non-US general channels go to Foreign. Unclassified domestic or unknown-origin channels fall back to USA Entertainment. Classification uses playlist metadata and names, so errors remain possible. Movie- and series-themed channels are grouped in the 24/7 categories. No additional streaming sources are added by this release.
+
+## Free sources and library tools
+
+New account-free M3U sources are enabled by default: [Nexonic Verified](https://github.com/nexonic-technologies/nexonic-iptv), [dearbulut US](https://github.com/dearbulut/iptv), and [RW1986 FAST](https://github.com/RW1986/IPTV). Nexonic and dearbulut publish periodically checked playlists; availability from a provider's checker is not proof of local playback. Individual source switches are under Settings → General → Playlist sources.
+
+Custom playlists accepts up to 20 HTTP(S) M3U URLs, one per line, including a locally hosted account-free FastChannels M3U feed if the user has independently configured one. Existing custom URL settings migrate into this list. No FastChannels server, authenticated integration, DRM bridge, or paid source is bundled.
+
+Live Events / PPV categorizes event-labelled channels from the imported playlists and uses existing XMLTV now/next data when available. It does not grant access to paid events. No unverified premium or adult playlist is bundled.
+
+Adults Only is locally PIN-protected and excluded from global search and Favorites. The first visit sets a 4–8 digit PIN, and a subsequent visit unlocks it. PIN hashes use a random salt and PBKDF2. Returning Home relocks the category. IPTV-ORG channel metadata (is_nsfw) is cached for up to seven days and supplements playlist labels; classification is not infallible and the local PIN is not a substitute for device-level parental controls.
+
+Stream health check samples up to 120 channels on demand, in addition to automatic source-side health checks and existing device-side geo checks. Inconclusive checks do not mark a channel offline.
 
 ## Installation
 
@@ -71,6 +84,8 @@ gradle --no-daemon :app:assembleDebug
 The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
 ## Changelog
+
+- **0.2.1** — Expanded free M3U sources, multiple custom playlists, live-event category, cached adult metadata, local PIN, and sampled stream health checks.
 
 - **0.2.0** — Native UI redesign based on the ToadTV brand concept: branded icon/banner, responsive category cards, consistent navigation, channel list styling, settings sections, and cinematic fullscreen controls.
 
