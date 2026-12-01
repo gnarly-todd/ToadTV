@@ -1,0 +1,115 @@
+package com.toadtv.player;
+
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.net.Uri;
+import android.view.*;
+import android.widget.*;
+import android.text.*;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.Player;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.PlayerView;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import java.net.*;
+import java.util.concurrent.*;
+import java.util.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+@UnstableApi
+public class MainActivity extends Activity {
+ static final String[] SOURCES={"https://iptv.coldopen.dev/channels.m3u","https://iptv-org.github.io/iptv/countries/us.m3u","https://iptv-org.github.io/iptv/languages/eng.m3u","https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8","https://iptv-org.github.io/iptv/index.m3u"};
+ static final String[] SOURCE_NAMES={"Cold Open (curated)","IPTV-ORG US","IPTV-ORG English","Free-TV international","IPTV-ORG worldwide"};
+ static final int BG=0xff111d27, FG=0xffeef5f8, ACCENT=0xff20b78a;
+ SharedPreferences prefs; LinearLayout root; TextView status; EditText search; ListView list; Button categoryButton,favButton; PlayerView video; ExoPlayer engine; boolean resumePlayback=false; int qualityHeight=0; Runnable timeoutTask; TextView playerStatus; Handler handler=new Handler();
+ List<Playlist.Channel> channels=new ArrayList<>(),shown=new ArrayList<>(); Set<String> favorites=new HashSet<>(); String category="All",query=""; boolean onlyFav=false,playing=false,loading=false,destroyed=false; int selected=0,attempt=0,playGeneration=0; Playlist.Channel current; ArrayList<String> failures=new ArrayList<>(); Map<String,String> guide=new HashMap<>(); final ExecutorService logoPool=Executors.newFixedThreadPool(3); final LinkedHashMap<String,Bitmap> logos=new LinkedHashMap<String,Bitmap>(32,0.75f,true){protected boolean removeEldestEntry(Map.Entry<String,Bitmap> e){return size()>64;}}; final Set<String> logoPending=new HashSet<>(),logoFailed=new HashSet<>(); String latestStatus=""; boolean guideLoading=false;
+ @Override public void onCreate(Bundle b){super.onCreate(b);prefs=getSharedPreferences("toadtv",0);favorites=new HashSet<>(prefs.getStringSet("favorites",new HashSet<String>()));home();refresh(false);}
+ int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
+ TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(FG);t.setPadding(dp(8),dp(4),dp(8),dp(4));return t;}
+ LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setBackgroundColor(BG);l.setPadding(dp(14),dp(10),dp(14),dp(10));return l;}
+ LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);return l;}
+ Button button(String title,View.OnClickListener cb){Button b=new Button(this);b.setText(title);b.setTextSize(14);b.setAllCaps(false);b.setOnClickListener(cb);return b;}
+ void addButton(LinearLayout row,Button b){row.addView(b,new LinearLayout.LayoutParams(0,-2,1));}
+ void home(){playing=false;root=column();setContentView(root);TextView title=text("ToadTV  •  Free live TV",24);title.setTextColor(ACCENT);root.addView(title);status=text(latestStatus.isEmpty()?"Loading channel library…":latestStatus,13);root.addView(status);
+ LinearLayout controls=row();categoryButton=button(category,v->chooseCategory());addButton(controls,categoryButton);favButton=button(onlyFav?"All channels":"Favorites",v->{onlyFav=!onlyFav;favButton.setText(onlyFav?"All channels":"Favorites");filter();});addButton(controls,favButton);addButton(controls,button("Settings",v->settings()));root.addView(controls);
+ search=new EditText(this);search.setSingleLine(true);search.setTextSize(16);search.setHint("Search channels");search.setText(query);search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){query=s.toString();filter();}public void afterTextChanged(Editable e){}});root.addView(search);
+ list=new ListView(this);root.addView(list,new LinearLayout.LayoutParams(-1,0,1));list.setOnItemClickListener((p,v,pos,id)->{selected=pos;start(shown.get(pos));});list.setOnItemLongClickListener((p,v,pos,id)->{toggleFav(shown.get(pos));filter();return true;});root.addView(text("Select to play • Hold Select for favorites • Back to return",12));filter();if(selected<shown.size())list.setSelection(selected);list.requestFocus();}
+ void updateStatus(String s){latestStatus=s;if(!playing&&status!=null)status.setText(s);}
+ void filter(){if(playing||list==null)return;shown=new ArrayList<>();String q=query.trim().toLowerCase(Locale.ROOT);ArrayList<String> labels=new ArrayList<>();for(Playlist.Channel c:channels){if(!category.equals("All")&&!category.equals(c.group))continue;if(onlyFav&&!favorites.contains(c.key()))continue;if(!q.isEmpty()&&!(c.name+" "+c.group).toLowerCase(Locale.ROOT).contains(q))continue;shown.add(c);String epg=guide.get(c.id);labels.add((favorites.contains(c.key())?"★  ":"")+c.name+"  ·  "+c.group+(epg==null?"":"\n"+epg));}list.setAdapter(new ChannelAdapter(new ArrayList<>(shown),labels));if(!loading)updateStatus(channels.size()+" channels  •  "+shown.size()+" shown"+(failures.isEmpty()?"":"  •  "+failures.size()+" source(s) unavailable"));}
+ class ChannelAdapter extends ArrayAdapter<String> {
+  final List<Playlist.Channel> items; final List<String> labels;
+  ChannelAdapter(List<Playlist.Channel> items,List<String> labels){super(MainActivity.this,17367043,labels);this.items=items;this.labels=labels;}
+  @Override public View getView(int pos,View reuse,ViewGroup parent){LinearLayout item=row();item.setPadding(dp(6),dp(5),dp(6),dp(5));item.setGravity(16);ImageView icon=new ImageView(MainActivity.this);icon.setScaleType(ImageView.ScaleType.FIT_CENTER);item.addView(icon,new LinearLayout.LayoutParams(dp(52),dp(40),0));TextView label=text(labels.get(pos),16);item.addView(label,new LinearLayout.LayoutParams(0,-2,1));String url=items.get(pos).logo;if(Playlist.valid(url)&&prefs.getString("logos","on").equals("on")){Bitmap b=logos.get(url);if(b!=null)icon.setImageBitmap(b);else fetchLogo(url,this);}return item;}
+ }
+ void fetchLogo(String url,ChannelAdapter adapter){if(logoFailed.contains(url)||!logoPending.add(url))return;logoPool.execute(()->{Bitmap bitmap=null;try{HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection();h.setConnectTimeout(4500);h.setReadTimeout(4500);try{if(h.getResponseCode()==200){try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] a=new byte[4096];int n;while((n=in.read(a))!=-1){if(out.size()+n>1500000)throw new IOException("Logo too large");out.write(a,0,n);}byte[] data=out.toByteArray();BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,opts);if(opts.outWidth>0&&opts.outHeight>0){opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>256)opts.inSampleSize*=2;opts.inJustDecodeBounds=false;bitmap=BitmapFactory.decodeByteArray(data,0,data.length,opts);}}}}finally{h.disconnect();}}catch(Exception ignored){}final Bitmap result=bitmap;runOnUiThread(()->{logoPending.remove(url);if(destroyed)return;if(result==null){logoFailed.add(url);}else{logos.put(url,result);if(list!=null&&list.getAdapter()==adapter&&!playing)adapter.notifyDataSetChanged();}});});}
+ void chooseCategory(){TreeSet<String> groups=new TreeSet<>();for(Playlist.Channel c:channels)groups.add(c.group);ArrayList<String> names=new ArrayList<>();names.add("All");names.addAll(groups);new AlertDialog.Builder(this).setTitle("Channel category").setItems(names.toArray(new String[0]),(d,i)->{category=names.get(i);categoryButton.setText(category);filter();}).show();}
+ void toggleFav(Playlist.Channel c){if(!favorites.add(c.key()))favorites.remove(c.key());prefs.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();Toast.makeText(this,favorites.contains(c.key())?"Added to favorites":"Removed from favorites",0).show();}
+ Set<String> enabled(){return new HashSet<>(prefs.getStringSet("sources",new HashSet<>(Arrays.asList("0","1","2"))));}
+ void settings(){String[] opts={"Playlist sources","Refresh channels now","Add / edit custom M3U URL","Add / edit XMLTV guide URL","Refresh program guide","Toggle channel logos","About & source policy"};new AlertDialog.Builder(this).setTitle("Settings").setItems(opts,(d,i)->{switch(i){case 0:sourceSettings();break;case 1:refresh(true);break;case 2:editUrl("Custom public M3U URL","custom",()->refresh(true));break;case 3:editUrl("Public XMLTV guide URL","epg",()->loadGuide());break;case 4:loadGuide();break;case 5:boolean on=!prefs.getString("logos","on").equals("on");prefs.edit().putString("logos",on?"on":"off").apply();filter();break;default:new AlertDialog.Builder(this).setTitle("ToadTV 0.1.1").setMessage("No account, telemetry, or app-inserted ads. Public streams only. Listings may be unavailable, geo-restricted, or carry broadcaster ads. Use streams you are authorized to view. AndroidX Media3 playback; availability varies by device. Daily refresh occurs when opened.").setPositiveButton("OK",null).show();}}).show();}
+ void sourceSettings(){Set<String> en=enabled();boolean[] checked=new boolean[SOURCES.length];for(int i=0;i<checked.length;i++)checked[i]=en.contains(""+i);new AlertDialog.Builder(this).setTitle("Public playlist sources").setMultiChoiceItems(SOURCE_NAMES,checked,(d,i,b)->checked[i]=b).setPositiveButton("Apply",(d,i)->{Set<String> next=new HashSet<>();for(int j=0;j<checked.length;j++)if(checked[j])next.add(""+j);prefs.edit().putStringSet("sources",next).apply();refresh(true);}).setNegativeButton("Cancel",null).show();}
+ void editUrl(String title,String key,Runnable after){EditText edit=new EditText(this);edit.setSingleLine(true);edit.setText(prefs.getString(key,""));edit.setHint("https://… (empty removes)");new AlertDialog.Builder(this).setTitle(title).setView(edit).setPositiveButton("Save",(d,i)->{String url=edit.getText().toString().trim();if(!url.isEmpty()&&!Playlist.valid(url)){Toast.makeText(this,"Use a valid HTTP(S) URL",1).show();return;}prefs.edit().putString(key,url).apply();after.run();}).setNegativeButton("Cancel",null).show();}
+ String read(File f)throws IOException{try(InputStream in=new FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>30000000)throw new IOException("Cache too large");out.write(b,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);}}
+ void write(File f,String text)throws IOException{File tmp=new File(f.getPath()+".tmp");try(OutputStream out=new FileOutputStream(tmp)){out.write(text.getBytes(StandardCharsets.UTF_8));}if(!tmp.renameTo(f)){tmp.delete();throw new IOException("Cache update failed");}}
+ void refresh(boolean force){if(loading){Toast.makeText(this,"Refresh already running",0).show();return;}loading=true;updateStatus("Refreshing public playlists…");Set<String> en=enabled();String custom=prefs.getString("custom","");ArrayList<String> urls=new ArrayList<>();for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i))urls.add(SOURCES[i]);if(!custom.isEmpty())urls.add(custom);new Thread(()->{ArrayList<Playlist.Channel> all=new ArrayList<>();ArrayList<String> errs=new ArrayList<>();for(String url:urls){File f=new File(getCacheDir(),"m3u-"+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)));try{String data;if(!force&&f.exists()&&System.currentTimeMillis()-f.lastModified()<86400000L){data=read(f);}else{try{data=Playlist.download(url,25000000);if(Playlist.parse(data).isEmpty())throw new IOException("Empty playlist");try{write(f,data);}catch(Exception ignored){}}catch(Exception e){errs.add(Playlist.redact(url));if(!f.exists())continue;data=read(f);}}all.addAll(Playlist.parse(data));}catch(Exception e){errs.add(Playlist.redact(url));}}
+ List<Playlist.Channel> merged=Playlist.merge(all);runOnUiThread(()->{if(destroyed)return;loading=false;channels=merged;failures=errs;filter();if(channels.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");else if(playing)latestStatus=channels.size()+" channels";if(!prefs.getString("epg","").isEmpty())loadGuide();});}).start();}
+ void loadGuide(){String url=prefs.getString("epg","");if(url.isEmpty()){guide.clear();filter();return;}if(guideLoading)return;guideLoading=true;new Thread(()->{try{Map<String,String> entries=Guide.parse(Playlist.download(url,30000000),System.currentTimeMillis());runOnUiThread(()->{guideLoading=false;if(destroyed)return;guide=entries;filter();Toast.makeText(this,"Guide loaded: "+entries.size()+" channels",0).show();});}catch(Exception e){runOnUiThread(()->{guideLoading=false;if(!destroyed)Toast.makeText(this,"Guide unavailable",1).show();});}}).start();}
+ void start(Playlist.Channel c){current=c;attempt=0;playing=true;resumePlayback=false;playerScreen();tryStream();}
+ void playerScreen(){
+  root=column();setContentView(root);TextView title=text(current.name,22);title.setTextColor(ACCENT);root.addView(title);
+  String now=guide.get(current.id);if(now!=null)root.addView(text(now,14));
+  playerStatus=text("Connecting…",13);root.addView(playerStatus);
+  video=new PlayerView(this);video.setUseController(false);video.setKeepScreenOn(true);video.setFocusable(false);
+  root.addView(video,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout controls=row();Button back=button("Channels",v->stopToHome());addButton(controls,back);
+  addButton(controls,button("Next source",v->nextSource("Manual switch")));addButton(controls,button("Favorite",v->toggleFav(current)));root.addView(controls);
+  LinearLayout controls2=row();addButton(controls2,button("Play / pause",v->{if(engine==null){if(attempt<0)attempt=0;tryStream();}else if(engine.getPlayWhenReady())engine.pause();else engine.play();}));
+  addButton(controls2,button("Quality",v->chooseQuality()));addButton(controls2,button("Info",v->info()));root.addView(controls2);back.requestFocus();
+ }
+ void chooseQuality(){
+  String[] names={"Auto","Up to 2160p","Up to 1080p","Up to 720p","Up to 480p","Up to 360p"};int[] heights={0,2160,1080,720,480,360};
+  new AlertDialog.Builder(this).setTitle("Video quality (maximum)").setItems(names,(d,i)->{qualityHeight=heights[i];prefs.edit().putInt("qualityHeight",qualityHeight).apply();applyQuality();}).show();
+ }
+ void applyQuality(){if(engine==null)return;int width=qualityHeight==0?Integer.MAX_VALUE:qualityHeight*16/9;int height=qualityHeight==0?Integer.MAX_VALUE:qualityHeight;engine.setTrackSelectionParameters(engine.getTrackSelectionParameters().buildUpon().setMaxVideoSize(width,height).build());}
+ void cancelTimeout(){if(timeoutTask!=null){handler.removeCallbacks(timeoutTask);timeoutTask=null;}}
+ void armTimeout(final int gen,final ExoPlayer target){cancelTimeout();timeoutTask=()->{if(playing&&gen==playGeneration&&target==engine&&target.getPlayWhenReady()&&target.getPlaybackState()!=Player.STATE_READY)nextSource("Connection or buffering timed out");};handler.postDelayed(timeoutTask,30000);}
+ void releaseEngine(){++playGeneration;cancelTimeout();if(video!=null)video.setPlayer(null);ExoPlayer previous=engine;engine=null;if(previous!=null)previous.release();}
+ void tryStream(){
+  if(!playing||destroyed||video==null||current==null||current.urls.isEmpty())return;
+  releaseEngine();if(attempt<0)attempt=0;final int gen=playGeneration;String url=current.urls.get(attempt);playerStatus.setText("Connecting • Source "+(attempt+1)+"/"+current.urls.size());
+  try{
+   DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("ToadTV/0.1.1").setConnectTimeoutMs(12000).setReadTimeoutMs(18000);
+   DefaultMediaSourceFactory mediaSources=new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this,http));
+   final ExoPlayer target=new ExoPlayer.Builder(this).setMediaSourceFactory(mediaSources).build();engine=target;video.setPlayer(target);
+   target.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);target.setHandleAudioBecomingNoisy(true);
+   qualityHeight=prefs.getInt("qualityHeight",0);applyQuality();
+   target.addListener(new Player.Listener(){
+    boolean active(){return playing&&gen==playGeneration&&engine==target&&!destroyed;}
+    void render(){if(!active())return;VideoSize size=target.getVideoSize();String dimensions=size.width>0?" • "+size.width+"×"+size.height:"";String state=target.getPlaybackState()==Player.STATE_BUFFERING?"Buffering":target.isPlaying()?"Playing":target.getPlaybackState()==Player.STATE_READY?"Paused":"Connecting";playerStatus.setText(state+dimensions+" • Source "+(attempt+1)+"/"+current.urls.size());}
+    @Override public void onPlaybackStateChanged(int state){if(!active())return;if(state==Player.STATE_ENDED){handler.post(()->{if(active())nextSource("Stream ended");});return;}if(state==Player.STATE_READY)cancelTimeout();else if(state==Player.STATE_BUFFERING&&target.getPlayWhenReady())armTimeout(gen,target);render();}
+    @Override public void onIsPlayingChanged(boolean value){render();}
+    @Override public void onPlayWhenReadyChanged(boolean ready,int reason){if(!active())return;if(!ready)cancelTimeout();else if(target.getPlaybackState()==Player.STATE_BUFFERING)armTimeout(gen,target);render();}
+    @Override public void onVideoSizeChanged(VideoSize size){render();}
+    @Override public void onPlayerError(PlaybackException error){handler.post(()->{if(active())nextSource("Playback error: "+error.getErrorCodeName());});}
+   });
+   target.setMediaItem(MediaItem.fromUri(Uri.parse(url)));target.prepare();target.play();armTimeout(gen,target);
+  }catch(Exception e){handler.post(()->{if(playing&&gen==playGeneration)nextSource("Cannot open stream");});}
+ }
+ void nextSource(String reason){if(!playing)return;releaseEngine();if(attempt+1<current.urls.size()){attempt++;tryStream();}else{playerStatus.setText(reason+" • No more sources. Use Next source to retry.");attempt=-1;}}
+ void info(){int i=Math.max(0,attempt);new AlertDialog.Builder(this).setTitle("Stream diagnostics").setMessage("Channel: "+current.name+"\nID: "+current.id+"\nCategory: "+current.group+"\nSource: "+Playlist.redact(current.urls.get(i))+"\nAvailable sources: "+current.urls.size()+"\nPlayback engine: Media3 ExoPlayer 1.8.0\nQuality cap: "+(qualityHeight==0?"Auto":qualityHeight+"p")+"\n"+playerStatus.getText()).setPositiveButton("OK",null).show();}
+ void stopToHome(){resumePlayback=false;playing=false;releaseEngine();video=null;home();}
+ @Override public void onBackPressed(){if(playing)stopToHome();else super.onBackPressed();}
+ @Override protected void onStart(){super.onStart();if(playing&&resumePlayback){resumePlayback=false;tryStream();}}
+ @Override protected void onStop(){super.onStop();if(playing&&engine!=null){resumePlayback=engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
+ @Override protected void onDestroy(){destroyed=true;resumePlayback=false;releaseEngine();logoPool.shutdownNow();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+}
