@@ -238,7 +238,7 @@ public final class Playlist {
   if((c.category.endsWith("Local Networks")&&!stationMarket(c).isEmpty())||affiliate(c.name,c.id)>=0||broadcastNetwork(c.name,c.id)>=0)return true;
   if("US".equals(c.country)&&localCall(c.name,c.id))return true;
   String id=c.id.split("@",2)[0].replaceFirst("(?i)\\.us$","");
-  String name=GeoAvailability.clean(c.name).replaceAll("(?i)\\b(?:HD|FHD|UHD|4K|720p|1080p|2160p|east|west)\\b","").replaceAll("\\[[^]]*\\]|\\([^)]*\\)","").trim();
+  String name=GeoAvailability.clean(c.name).replaceAll("(?i)\\b(?:HD|FHD|UHD|[248]K|(?:480|576|720|1080|1440|2160|4320)[pi](?:24|25|30|50|60|120)?|(?:24|25|30|50|60|120)\\s*FPS|HEVC|H[ .]?26[45]|AVC|HDR10|HDR|east|west)\\b","").replaceAll("\\[[^]]*\\]|\\([^)]*\\)","").trim();
   String nk=networkKey(name),ik=networkKey(id);
   return US_NETWORK_KEYS.contains(nk)||US_NETWORK_KEYS.contains(ik);
  }
