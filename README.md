@@ -150,3 +150,6 @@ Replace unavailable television logo URLs with dedicated TV logo repository asset
 
 ### 0.2.21
 Enable default US XMLTV guide, normalized channel ID and unambiguous display-name matching, now/next channel row information and periodic refresh.
+
+### 0.2.22
+Guide diagnostics, call-sign matching, timestamp handling and live player guide updates.
