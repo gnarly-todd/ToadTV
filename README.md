@@ -120,3 +120,6 @@ Fallback US station call-sign market lookup for local titles when provider city/
 
 ### 0.2.10
 Strict US station/network allowlist before merging and health scanning. Explicit 24/7 and PPV categories exempt. Foreign and unverified channels excluded.
+
+### 0.2.11
+Add Broadcast Atlas official free-stream playlist alongside existing ColdOpen source; expand recognized US public and national network names. Existing strict filtering and stream availability checks remain in place.
