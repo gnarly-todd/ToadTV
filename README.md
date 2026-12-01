@@ -126,3 +126,6 @@ Add Broadcast Atlas official free-stream playlist alongside existing ColdOpen so
 
 ### 0.2.12
 Remove accidental Markdown from Java source; retain strict US filtering and additional playlist source.
+
+### 0.2.13
+Route ABC/CBS/FOX/NBC broadcast feeds into network categories and infer known broadcast markets from names; preserve location during merging.
