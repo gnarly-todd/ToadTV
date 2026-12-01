@@ -117,3 +117,6 @@ Local affiliate channel titles include city and US state abbreviation when suppl
 
 ### 0.2.9
 Fallback US station call-sign market lookup for local titles when provider city/state metadata is missing. Market cities may differ from FCC cities of license.
+
+### 0.2.10
+Strict US station/network allowlist before merging and health scanning. Explicit 24/7 and PPV categories exempt. Foreign and unverified channels excluded.
