@@ -132,3 +132,6 @@ Route ABC/CBS/FOX/NBC broadcast feeds into network categories and infer known br
 
 ### 0.2.14
 Refresh bundled category vector artwork to match the mockup: network wordmarks, league-inspired marks, popcorn, white pictograms and pink lock.
+
+### 0.2.15
+Parallel playlist fetching (six workers), parse each response once, retain cached fallback, shorter network timeouts and precomputed network allowlist keys.
