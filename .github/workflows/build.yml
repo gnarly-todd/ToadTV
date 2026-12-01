@@ -1,4 +1,4 @@
-name: Build ToadTV 0.2.3
+name: Build ToadTV
 on:
   push:
     branches: [main]
@@ -32,12 +32,20 @@ jobs:
       - name: Compile APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify APK signature and version
+        id: version
         run: |
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep "versionName='0.2.3'"
-          cp app/build/outputs/apk/debug/app-debug.apk ToadTV_v0.2.3.apk
+          version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          code=$(sed -n 's/.*versionCode \([0-9]*\).*/\1/p' app/build.gradle)
+          test -n "$version" && test -n "$code"
+          badging=$("$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk)
+          grep -F "versionName='$version'" <<< "$badging"
+          grep -F "versionCode='$code'" <<< "$badging"
+          cp app/build/outputs/apk/debug/app-debug.apk "ToadTV_v$version.apk"
+          echo "name=ToadTV-v$version" >> "$GITHUB_OUTPUT"
+          echo "path=ToadTV_v$version.apk" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: ToadTV-v0.2.3
-          path: ToadTV_v0.2.3.apk
+          name: ${{ steps.version.outputs.name }}
+          path: ${{ steps.version.outputs.path }}
           if-no-files-found: error

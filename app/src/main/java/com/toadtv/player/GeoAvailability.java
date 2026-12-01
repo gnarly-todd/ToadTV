@@ -34,7 +34,7 @@ public final class GeoAvailability {
   if(depth>3||!Playlist.valid(address)||Thread.currentThread().isInterrupted()||!visited.add(address))return State.UNKNOWN;
   HttpURLConnection h=null;
   try{
-   h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(4000);h.setReadTimeout(4000);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.3");h.setRequestProperty("Accept-Encoding","identity");
+   h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(4000);h.setReadTimeout(4000);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.5");h.setRequestProperty("Accept-Encoding","identity");
    int code=h.getResponseCode();String type=h.getContentType();type=type==null?"":type.toLowerCase(Locale.ROOT);String finalUrl=h.getURL().toString();boolean success=code>=200&&code<300;
    try(InputStream in=success?h.getInputStream():h.getErrorStream()){
     if(in==null)return definitiveHttpFailure(code)?State.OFFLINE:State.UNKNOWN;

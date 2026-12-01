@@ -1,6 +1,6 @@
 # ToadTV
 
-**Version 0.2.3 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.2.5 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
@@ -8,7 +8,7 @@ ToadTV is an independent, account-free IPTV player for publicly available, autho
 
 ToadTV uses a charcoal/navy interface, lime focus indicators, teal accents, a custom toad-and-TV mascot, branded launcher icon and Fire TV banner. The category-first browser keeps the 17 exclusive categories in the same order. Category tiles are color-coded by programming group, with actual channel counts. Home, Favorites, Search and Settings are accessible from a consistent navigation bar. Channel rows show source logos when available, favorites, category and optional guide data, without invented channel numbers or playback metadata.
 
-The player uses a cinematic overlay with source selection, adaptive quality, favorites, mute, closed-caption preference, and fullscreen controls. In fullscreen, controls hide automatically; Select, arrow keys or tapping the video reveals them, Menu toggles fullscreen and Back exits fullscreen. Playback settings include a preferred resolution and an optional fullscreen-on-start preference. Settings are organized into General, Playback, Appearance and About.
+The player uses a cinematic overlay with source selection, adaptive quality, favorites, mute, closed-caption preference, and fullscreen controls. In fullscreen, controls hide automatically; Select, arrow keys or tapping the video reveals them, Menu toggles fullscreen and Back exits fullscreen. Playback settings include a preferred resolution and an optional fullscreen-on-start preference. Settings are organized into General, Playback, Appearance, Categories and About.
 
 ## Features
 
@@ -25,7 +25,7 @@ ToadTV opens to the category browser, with channel counts and a remote-friendly 
 
 ## Channel categories
 
-The category browser displays all 17 categories in this order, with channel counts:
+The category browser displays enabled, non-empty categories in the following order. Foreign and Adults Only are disabled by default. Settings → Categories provides persistent visibility switches. Hidden categories are excluded from Search and Favorites.
 
 1. ABC Local Networks
 2. CBS Local Networks
@@ -84,6 +84,9 @@ gradle --no-daemon :app:assembleDebug
 The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
 ## Changelog
+
+- **0.2.5** — Automatically hide empty categories; persistent per-category visibility switches; Foreign and Adults Only hidden by default.
+- **0.2.4** — Keep the Fire TV screen awake during foreground stream health checks; restore normal sleep behavior when checks finish.
 
 - **0.2.3** — Full-library background stream health pass, offline/geo-aware fallback filtering, recovery checks, stricter country classification, alternate channel logos and a byte-bounded image cache. Includes all v0.2.2 navigation and logo fixes.
 
