@@ -1,6 +1,6 @@
 # ToadTV
 
-**Version 0.1.5 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.1.6 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
@@ -13,9 +13,13 @@ ToadTV is an independent, account-free IPTV player for publicly available, autho
 - On-device checks of geo-tagged streams: remove the tag when accessible, hide channels when every source explicitly reports regional denial.
 - Exactly one category per channel, with duplicate channel IDs and identical stream URLs merged.
 
+## Home screen
+
+ToadTV opens to the category browser, with channel counts and a remote-friendly responsive layout. Select a category to open its channel list. Back returns from playback to the previous list and then to the category browser. The home screen also provides Favorites, global Search and Settings shortcuts. Global search displays results after entering a query.
+
 ## Channel categories
 
-The category picker displays all 16 categories in this order, with channel counts:
+The category browser displays all 16 categories in this order, with channel counts:
 
 1. ABC Local Networks
 2. CBS Local Networks
@@ -61,6 +65,8 @@ gradle --no-daemon :app:assembleDebug
 The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
 ## Changelog
+
+- **0.1.6** — Category-first home screen with live channel counts, global Favorites and Search, and hierarchical Back navigation.
 
 - **0.1.5** — Move USA Entertainment to sixth position and reorder sports: MLB, NBA, NFL, NHL, Soccer, USA Sports Networks. Category identity is independent of display order. Expanded README.
 - **0.1.4** — Exclusive 16-category system; affiliate and country classification; duplicate stream merging.
