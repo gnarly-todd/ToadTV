@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 27; versionName '0.2.19' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 28; versionName '0.2.20' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {
@@ -32,7 +32,7 @@ tasks.register('prepareCategoryAssets') {
  doLast {
   def dest = new File(categoryAssets.get().asFile, 'category')
   dest.mkdirs()
-  def logos = [0:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/abc-us.png',1:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/cbs-us.png',2:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/fox-us.png',3:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/nbc-us.png',4:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/usa-network-us.png',6:'https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png',7:'https://a.espncdn.com/i/teamlogos/leagues/500/nba.png',8:'https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png',9:'https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png']
+  def logos = [0:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/abc-us.png',1:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/cbs-logo-white-us.png',2:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/fox-us.png',3:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/nbc-us.png',4:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/usa-us.png',6:'https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png',7:'https://a.espncdn.com/i/teamlogos/leagues/500/nba.png',8:'https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png',9:'https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png']
   logos.each { id, address ->
    try {
     def conn = new URL(address).openConnection()
