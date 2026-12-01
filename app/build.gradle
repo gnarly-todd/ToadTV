@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 26; versionName '0.2.18' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 27; versionName '0.2.19' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {
@@ -32,7 +32,7 @@ tasks.register('prepareCategoryAssets') {
  doLast {
   def dest = new File(categoryAssets.get().asFile, 'category')
   dest.mkdirs()
-  def logos = [0:'https://a.espncdn.com/i/espn/networks_shows/500/abc.png',1:'https://a.espncdn.com/i/espn/networks_shows/500/cbs.png',2:'https://a.espncdn.com/i/espn/networks_shows/500/fox.png',3:'https://a.espncdn.com/i/espn/networks_shows/500/nbc.png',4:'https://a.espncdn.com/i/espn/networks_shows/500/usa.png',6:'https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png',7:'https://a.espncdn.com/i/teamlogos/leagues/500/nba.png',8:'https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png',9:'https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png']
+  def logos = [0:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/abc-us.png',1:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/cbs-us.png',2:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/fox-us.png',3:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/nbc-us.png',4:'https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/united-states/usa-network-us.png',6:'https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png',7:'https://a.espncdn.com/i/teamlogos/leagues/500/nba.png',8:'https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png',9:'https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png']
   logos.each { id, address ->
    try {
     def conn = new URL(address).openConnection()
@@ -43,7 +43,7 @@ tasks.register('prepareCategoryAssets') {
     if(img==null || Math.max(img.width,img.height)<128) throw new IOException('Invalid or small logo')
     javax.imageio.ImageIO.write(img,'png',new File(dest,id+'.png'))
     logger.lifecycle("Category logo "+id+": "+img.width+"x"+img.height)
-   } catch(Exception e) { logger.warn("Category logo "+id+" unavailable; vector fallback: "+e.message) }
+   } catch(Exception e) { throw new GradleException("Required category logo "+id+" unavailable: "+address,e) }
   }
  }
 }

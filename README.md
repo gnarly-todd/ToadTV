@@ -144,3 +144,6 @@ Correct specified network categories, preserve overrides during deduplication, e
 
 ### 0.2.18
 Remove low-resolution mockup crops; bundle high-resolution brand artwork when available, with scalable vector fallbacks for all categories.
+
+### 0.2.19
+Replace unavailable television logo URLs with dedicated TV logo repository assets; fail build rather than silently omit required logos.
