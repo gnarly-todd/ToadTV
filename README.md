@@ -1,6 +1,14 @@
-# ToadTV 0.1.3 — Media3
+# ToadTV 0.1.4 — Media3
 
 Independent Android / Fire TV player for publicly available authorized IPTV streams. No account, telemetry, or app-inserted advertising.
+
+## Changes in 0.1.4
+
+- Exactly 16 channel categories, in order: ABC Local Networks, CBS Local Networks, FOX Local Networks, NBC Local Networks, USA Local Networks, NFL, NHL, MLB, NBA, Soccer, USA Sports Networks, USA Entertainment, 24/7 Movies, 24/7 Shows, Foreign, Adults Only.
+- Every channel has one category. Matching channel IDs and identical stream URLs are merged; known affiliate call signs, country metadata, source categories and channel names determine placement.
+- National news channels stay out of local affiliate groups; named league and soccer streams take precedence over generic sports and foreign groups.
+- Unclassified US/unknown-origin channels fall back to USA Entertainment. Known non-US general channels go to Foreign. Movie- and series-themed continuous channels use the 24/7 buckets. Classification is heuristic, not a verified station directory.
+- No All/Other category; all sixteen categories remain in the picker with counts, even when empty. USA Entertainment is the initial category. No new adult stream sources are included.
 
 ## Changes in 0.1.3
 
@@ -24,7 +32,7 @@ Independent Android / Fire TV player for publicly available authorized IPTV stre
 - Audio focus, decoder release and reconnect after backgrounding.
 - Stream diagnostics redact URL paths and query parameters.
 
-Package: com.toadtv.player; version code 4; minimum API 23, target API 32, compile API 35.
+Package: com.toadtv.player; version code 5; minimum API 23, target API 32, compile API 35.
 
 ## Build
 

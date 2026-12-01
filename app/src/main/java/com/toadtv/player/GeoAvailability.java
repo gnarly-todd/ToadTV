@@ -20,7 +20,7 @@ public final class GeoAvailability {
   if(depth>2||!Playlist.valid(address)||Thread.currentThread().isInterrupted())return State.UNKNOWN;
   HttpURLConnection h=null;
   try{
-   h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(4500);h.setReadTimeout(4500);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.1.3");h.setRequestProperty("Accept-Encoding","identity");
+   h=(HttpURLConnection)new URL(address).openConnection();h.setConnectTimeout(4500);h.setReadTimeout(4500);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.1.4");h.setRequestProperty("Accept-Encoding","identity");
    int code=h.getResponseCode();String type=h.getContentType();type=type==null?"":type.toLowerCase(Locale.ROOT);String finalUrl=h.getURL().toString();boolean success=code>=200&&code<300;
    try(InputStream in=success?h.getInputStream():h.getErrorStream()){
     if(in==null)return State.UNKNOWN;
