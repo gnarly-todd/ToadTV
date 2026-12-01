@@ -153,3 +153,6 @@ Enable default US XMLTV guide, normalized channel ID and unambiguous display-nam
 
 ### 0.2.22
 Guide diagnostics, call-sign matching, timestamp handling and live player guide updates.
+
+### 0.2.23
+Replace retired US1 guide with US2, US_LOCALS1 and US_SPORTS1. Stream gzip XML parsing to limit memory use.
