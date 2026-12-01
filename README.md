@@ -138,3 +138,6 @@ Parallel playlist fetching (six workers), parse each response once, retain cache
 
 ### 0.2.16
 Use extracted original mockup artwork for the first eight categories, with local bitmap caching and aspect-preserving scaling.
+
+### 0.2.17
+Correct specified network categories, preserve overrides during deduplication, expand station market mapping and read explicit playlist city/state metadata.
