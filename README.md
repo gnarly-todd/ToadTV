@@ -1,50 +1,73 @@
-# ToadTV 0.1.4 — Media3
+# ToadTV
 
-Independent Android / Fire TV player for publicly available authorized IPTV streams. No account, telemetry, or app-inserted advertising.
+**Version 0.1.5 | Android & Fire TV | Media3 ExoPlayer**
 
-## Changes in 0.1.4
+ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
-- Exactly 16 channel categories, in order: ABC Local Networks, CBS Local Networks, FOX Local Networks, NBC Local Networks, USA Local Networks, NFL, NHL, MLB, NBA, Soccer, USA Sports Networks, USA Entertainment, 24/7 Movies, 24/7 Shows, Foreign, Adults Only.
-- Every channel has one category. Matching channel IDs and identical stream URLs are merged; known affiliate call signs, country metadata, source categories and channel names determine placement.
-- National news channels stay out of local affiliate groups; named league and soccer streams take precedence over generic sports and foreign groups.
-- Unclassified US/unknown-origin channels fall back to USA Entertainment. Known non-US general channels go to Foreign. Movie- and series-themed continuous channels use the 24/7 buckets. Classification is heuristic, not a verified station directory.
-- No All/Other category; all sixteen categories remain in the picker with counts, even when empty. USA Entertainment is the initial category. No new adult stream sources are included.
+## Features
 
-## Changes in 0.1.3
+- AndroidX Media3 ExoPlayer 1.8.0: HLS, DASH and progressive MPEG-TS.
+- Fullscreen playback with Fire TV remote controls, adaptive quality and automatic source failover.
+- Search, favorites, channel logos and optional XMLTV now/next guide.
+- Cached playlists, daily refresh on launch and manual refresh.
+- On-device checks of geo-tagged streams: remove the tag when accessible, hide channels when every source explicitly reports regional denial.
+- Exactly one category per channel, with duplicate channel IDs and identical stream URLs merged.
 
-- On-device background checks for geo-tagged channels, with three workers and bounded reads.
-- Remove the geo-blocked label when a source is verified accessible; hide a channel only when all its sources report explicit regional denial.
-- Generic HTTP errors, timeouts and uncertain probes remain visible with original labels. Actual playback updates availability.
-- Recheck when refreshing playlists or reopening the app; no proxy or geographic restriction bypass.
+## Channel categories
 
-## Changes in 0.1.2
+The category picker displays all 16 categories in this order, with channel counts:
 
-- Immersive fullscreen: choose Fullscreen in playback, tap the video or use the Fire TV Menu button. Back or Select exits fullscreen without reloading the video; the original aspect ratio is preserved.
-- Ten fixed channel categories, with counts and empty categories hidden. Original source group names remain searchable. Unknown channels stay available under Other.
-- Category consolidation prefers useful metadata across duplicate streams.
+1. ABC Local Networks
+2. CBS Local Networks
+3. FOX Local Networks
+4. NBC Local Networks
+5. USA Local Networks
+6. USA Entertainment
+7. MLB
+8. NBA
+9. NFL
+10. NHL
+11. Soccer
+12. USA Sports Networks
+13. 24/7 Movies
+14. 24/7 Shows
+15. Foreign
+16. Adults Only
 
-## Changes from 0.1.0
+Local affiliates are identified using network labels and known call signs. National news channels are not local affiliates. League-specific and soccer channels take priority over general sports; known non-US general channels go to Foreign. Unclassified domestic or unknown-origin channels fall back to USA Entertainment. Classification uses playlist metadata and names, so errors remain possible. Movie- and series-themed channels are grouped in the 24/7 categories. No additional streaming sources are added by this release.
 
-- AndroidX Media3 ExoPlayer 1.8.0 with HLS, DASH and progressive MPEG-TS.
-- Adaptive quality and preferred maximum resolution selection.
-- Automatic failover on error, end of stream or 30-second buffering timeout.
-- Cached public playlists, search, categories, favorites, logos, optional XMLTV now/next and custom public M3U imports.
-- Audio focus, decoder release and reconnect after backgrounding.
-- Stream diagnostics redact URL paths and query parameters.
+## Installation
 
-Package: com.toadtv.player; version code 5; minimum API 23, target API 32, compile API 35.
+Download a successful build from [GitHub Actions](https://github.com/gnarly-todd/ToadTV/actions), extract the APK from the artifact ZIP and sideload it on Android or Fire TV. The package is `com.toadtv.player`. Debug signing keys can vary between CI builds; if installation reports a conflicting signature, uninstall the previous build first (this clears app data).
 
-## Build
+Minimum Android API 23; target API 32; compile API 35.
 
-JDK 17, Gradle 8.9, SDK Platform 35, Build Tools 35.0.1. Official dependencies are resolved via Google Maven and Maven Central.
+## Controls
+
+- Select a channel to start playback.
+- Hold Select to toggle favorites.
+- Use the Fullscreen button, Fire TV Menu button or tap the video to enter fullscreen.
+- Back or Select exits fullscreen without restarting playback.
+
+## Building from source
+
+JDK 17, Gradle 8.9, Android SDK Platform 35 and Build Tools 35.0.1 are required.
 
 ```sh
 bash scripts/test.sh
 gradle --no-daemon :app:assembleDebug
 ```
 
-GitHub Actions runs on pushes to main or manual dispatch using a standard Ubuntu runner. Download the signed debug APK from the workflow's artifacts after a successful build. Debug signing certificates may differ across builds, so uninstalling the previous app may be necessary (clears favorites and settings). Device playback and Fire TV navigation require testing.
+The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
-Use only streams authorized for viewing. Playlist availability, georestrictions and broadcaster advertising vary. HTTP streams are not encrypted.
+## Changelog
 
-For offline builds see scripts/prepare-offline.sh.
+- **0.1.5** — Move USA Entertainment to sixth position and reorder sports: MLB, NBA, NFL, NHL, Soccer, USA Sports Networks. Category identity is independent of display order. Expanded README.
+- **0.1.4** — Exclusive 16-category system; affiliate and country classification; duplicate stream merging.
+- **0.1.3** — Regional availability checks and geo-blocked label cleanup.
+- **0.1.2** — Immersive fullscreen and simplified channel categories.
+- **0.1.1** — Media3 playback and automated Android CI.
+
+## Limitations
+
+Channel availability and metadata depend on playlist providers. Generic network errors and uncertain geo checks are not treated as confirmed regional denial. HTTP streams are unencrypted. Broadcasters may include their own advertising. Use only streams authorized for viewing; ToadTV does not bypass geographic restrictions. Device playback and Fire TV navigation require physical-device testing.
