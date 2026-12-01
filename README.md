@@ -1,6 +1,6 @@
 # ToadTV
 
-**Version 0.2.2 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.2.3 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
@@ -45,7 +45,7 @@ The category browser displays all 17 categories in this order, with channel coun
 16. Foreign
 17. Adults Only
 
-Local affiliates are identified using network labels and known call signs. National news channels are not local affiliates. League-specific and soccer channels take priority over general sports; known non-US general channels go to Foreign. Unclassified domestic or unknown-origin channels fall back to USA Entertainment. Classification uses playlist metadata and names, so errors remain possible. Movie- and series-themed channels are grouped in the 24/7 categories. No additional streaming sources are added by this release.
+Local affiliates are identified using network labels and known call signs. National news channels are not local affiliates. Confirmed foreign feeds, including Latin America/LATAM variants of US brands, take priority over all US and league categories and go to Foreign. Country ID suffixes, playlist country attributes, explicit regional labels and cached IPTV-ORG country metadata are considered; language alone does not establish country. Unclassified domestic or unknown-origin channels fall back to USA Entertainment. Classification uses playlist metadata and names, so errors remain possible. Movie- and series-themed channels are grouped in the 24/7 categories. No additional streaming sources are added by this release.
 
 ## Free sources and library tools
 
@@ -57,7 +57,7 @@ Live Events / PPV categorizes event-labelled channels from the imported playlist
 
 Adults Only is locally PIN-protected and excluded from global search and Favorites. The first visit sets a 4–8 digit PIN, and a subsequent visit unlocks it. PIN hashes use a random salt and PBKDF2. Returning Home relocks the category. IPTV-ORG channel metadata (is_nsfw) is cached for up to seven days and supplements playlist labels; classification is not infallible and the local PIN is not a substitute for device-level parental controls.
 
-Stream health check samples up to 120 channels on demand, in addition to automatic source-side health checks and existing device-side geo checks. Inconclusive checks do not mark a channel offline.
+Stream health checks run automatically across the non-adult library, prioritizing domestic and geo-tagged streams. Every unique stream URL is checked; HLS variants and recent media segments are sampled. Definitive failures are retried. Repeated transport failures are treated as offline only with independently validated connectivity. Channels are hidden only when all sources are confirmed offline/restricted; unknown sources remain visible. Actual playback failures update stream health. Results are cached with short lifetimes; the manual health check and Refresh channels include hidden streams so recovered channels can return. Checks pause in the background and are throttled during playback.
 
 ## Installation
 
@@ -85,6 +85,8 @@ The workflow runs regression tests, compiles the APK and checks its signature an
 
 ## Changelog
 
+- **0.2.3** — Full-library background stream health pass, offline/geo-aware fallback filtering, recovery checks, stricter country classification, alternate channel logos and a byte-bounded image cache. Includes all v0.2.2 navigation and logo fixes.
+
 - **0.2.2** — Bundled category vector icons, independent active-tab and remote-focus styling, settings tab highlighting, larger centered channel artwork, SVG logo support, transparent-padding normalization, category-specific fallback icons and bounded logo downloads that update the visible list even after playlist refreshes. Failed logo requests retry after five minutes or a manual refresh.
 
 - **0.2.1** — Expanded free M3U sources, multiple custom playlists, live-event category, cached adult metadata, local PIN, and sampled stream health checks.
@@ -101,4 +103,4 @@ The workflow runs regression tests, compiles the APK and checks its signature an
 
 ## Limitations
 
-Channel availability and metadata depend on playlist providers. Generic network errors and uncertain geo checks are not treated as confirmed regional denial. HTTP streams are unencrypted. Broadcasters may include their own advertising. Use only streams authorized for viewing; ToadTV does not bypass geographic restrictions. Device playback and Fire TV navigation require physical-device testing.
+Channel availability and metadata depend on playlist providers. Generic network errors with unvalidated connectivity and uncertain checks are not treated as confirmed outages or regional denials. HTTP streams are unencrypted. Broadcasters may include their own advertising. Use only streams authorized for viewing; ToadTV does not bypass geographic restrictions. Device playback and Fire TV navigation require physical-device testing.
