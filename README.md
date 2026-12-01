@@ -1,6 +1,6 @@
 # ToadTV
 
-**Version 0.2.5 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.2.6 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
@@ -61,7 +61,7 @@ Stream health checks run automatically across the non-adult library, prioritizin
 
 ## Installation
 
-Download a successful build from [GitHub Actions](https://github.com/gnarly-todd/ToadTV/actions), extract the APK from the artifact ZIP and sideload it on Android or Fire TV. The package is `com.toadtv.player`. Debug signing keys can vary between CI builds; if installation reports a conflicting signature, uninstall the previous build first (this clears app data).
+Download a successful build from [GitHub Actions](https://github.com/gnarly-todd/ToadTV/actions), extract the APK from the artifact ZIP and sideload it on Android or Fire TV. The package is `com.toadtv.player`. Release builds use a persistent private signing key configured through GitHub Actions secrets. A one-time uninstall of older differently signed debug builds may be necessary (this clears app data). Subsequent releases must retain the same signing key.
 
 Minimum Android API 23; target API 32; compile API 35.
 
@@ -84,6 +84,8 @@ gradle --no-daemon :app:assembleDebug
 The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
 ## Changelog
+
+- **0.2.6** — Persistent release signing configuration for in-place updates; requires repository signing secrets.
 
 - **0.2.5** — Automatically hide empty categories; persistent per-category visibility switches; Foreign and Adults Only hidden by default.
 - **0.2.4** — Keep the Fire TV screen awake during foreground stream health checks; restore normal sleep behavior when checks finish.

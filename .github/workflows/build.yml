@@ -29,19 +29,32 @@ jobs:
           test -x "$ANDROID_HOME/build-tools/35.0.1/apksigner"
       - name: Run playlist tests
         run: bash scripts/test.sh
+      - name: Restore persistent release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.TOADTV_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.TOADTV_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.TOADTV_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" || { echo "::error::Configure persistent ToadTV signing secrets before building"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/toadtv-release.p12"
+          echo "TOADTV_KEYSTORE=$RUNNER_TEMP/toadtv-release.p12" >> "$GITHUB_ENV"
       - name: Compile APK
-        run: gradle --no-daemon :app:assembleDebug
+        env:
+          TOADTV_STORE_PASSWORD: ${{ secrets.TOADTV_STORE_PASSWORD }}
+          TOADTV_KEY_PASSWORD: ${{ secrets.TOADTV_KEY_PASSWORD }}
+        run: gradle --no-daemon :app:assembleRelease
       - name: Verify APK signature and version
         id: version
         run: |
-          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
           version=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
           code=$(sed -n 's/.*versionCode \([0-9]*\).*/\1/p' app/build.gradle)
           test -n "$version" && test -n "$code"
-          badging=$("$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk)
+          badging=$("$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging app/build/outputs/apk/release/app-release.apk)
           grep -F "versionName='$version'" <<< "$badging"
           grep -F "versionCode='$code'" <<< "$badging"
-          cp app/build/outputs/apk/debug/app-debug.apk "ToadTV_v$version.apk"
+          cp app/build/outputs/apk/release/app-release.apk "ToadTV_v$version.apk"
           echo "name=ToadTV-v$version" >> "$GITHUB_OUTPUT"
           echo "path=ToadTV_v$version.apk" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -49,3 +62,6 @@ jobs:
           name: ${{ steps.version.outputs.name }}
           path: ${{ steps.version.outputs.path }}
           if-no-files-found: error
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/toadtv-release.p12"
