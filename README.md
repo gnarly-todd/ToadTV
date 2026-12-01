@@ -1,6 +1,6 @@
 # ToadTV
 
-**Version 0.2.6 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.2.7 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
@@ -57,7 +57,7 @@ Live Events / PPV categorizes event-labelled channels from the imported playlist
 
 Adults Only is locally PIN-protected and excluded from global search and Favorites. The first visit sets a 4–8 digit PIN, and a subsequent visit unlocks it. PIN hashes use a random salt and PBKDF2. Returning Home relocks the category. IPTV-ORG channel metadata (is_nsfw) is cached for up to seven days and supplements playlist labels; classification is not infallible and the local PIN is not a substitute for device-level parental controls.
 
-Stream health checks run automatically across the non-adult library, prioritizing domestic and geo-tagged streams. Every unique stream URL is checked; HLS variants and recent media segments are sampled. Definitive failures are retried. Repeated transport failures are treated as offline only with independently validated connectivity. Channels are hidden only when all sources are confirmed offline/restricted; unknown sources remain visible. Actual playback failures update stream health. Results are cached with short lifetimes; the manual health check and Refresh channels include hidden streams so recovered channels can return. Checks pause in the background and are throttled during playback.
+Stream health checks run automatically across enabled non-adult categories, prioritizing domestic and geo-tagged streams. Every unique stream URL is checked; HLS variants and recent media segments are sampled. Definitive failures are retried. Repeated transport failures are treated as offline only with independently validated connectivity. Channels are hidden only when all sources are confirmed offline/restricted; unknown sources remain visible. Actual playback failures update stream health. Results are cached with short lifetimes; the manual health check and Refresh channels include offline streams in enabled categories so recovered channels can return. Checks pause in the background and are throttled during playback.
 
 ## Installation
 
@@ -84,6 +84,8 @@ gradle --no-daemon :app:assembleDebug
 The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
 ## Changelog
+
+- **0.2.7** — Up to 20 parallel stream probes, enabled-category scanning, longer health cache reuse and bounded HLS probe budgets; playback limits scanning to three workers.
 
 - **0.2.6** — Persistent release signing configuration for in-place updates; requires repository signing secrets.
 
