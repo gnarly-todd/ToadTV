@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 25; versionName '0.2.17' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 26; versionName '0.2.18' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {
@@ -24,3 +24,27 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-dash:$media3Version"
     implementation "androidx.media3:media3-ui:$media3Version"
 }
+
+def categoryAssets = layout.buildDirectory.dir('generated/categoryAssets')
+android.sourceSets.main.assets.srcDir(categoryAssets)
+tasks.register('prepareCategoryAssets') {
+ outputs.dir(categoryAssets)
+ doLast {
+  def dest = new File(categoryAssets.get().asFile, 'category')
+  dest.mkdirs()
+  def logos = [0:'https://a.espncdn.com/i/espn/networks_shows/500/abc.png',1:'https://a.espncdn.com/i/espn/networks_shows/500/cbs.png',2:'https://a.espncdn.com/i/espn/networks_shows/500/fox.png',3:'https://a.espncdn.com/i/espn/networks_shows/500/nbc.png',4:'https://a.espncdn.com/i/espn/networks_shows/500/usa.png',6:'https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png',7:'https://a.espncdn.com/i/teamlogos/leagues/500/nba.png',8:'https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png',9:'https://a.espncdn.com/i/teamlogos/leagues/500/nhl.png']
+  logos.each { id, address ->
+   try {
+    def conn = new URL(address).openConnection()
+    conn.connectTimeout=8000; conn.readTimeout=8000
+    conn.setRequestProperty('User-Agent','Mozilla/5.0')
+    byte[] data=conn.inputStream.withCloseable { it.bytes }
+    def img=javax.imageio.ImageIO.read(new ByteArrayInputStream(data))
+    if(img==null || Math.max(img.width,img.height)<128) throw new IOException('Invalid or small logo')
+    javax.imageio.ImageIO.write(img,'png',new File(dest,id+'.png'))
+    logger.lifecycle("Category logo "+id+": "+img.width+"x"+img.height)
+   } catch(Exception e) { logger.warn("Category logo "+id+" unavailable; vector fallback: "+e.message) }
+  }
+ }
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('prepareCategoryAssets') }

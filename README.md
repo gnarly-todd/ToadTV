@@ -141,3 +141,6 @@ Use extracted original mockup artwork for the first eight categories, with local
 
 ### 0.2.17
 Correct specified network categories, preserve overrides during deduplication, expand station market mapping and read explicit playlist city/state metadata.
+
+### 0.2.18
+Remove low-resolution mockup crops; bundle high-resolution brand artwork when available, with scalable vector fallbacks for all categories.
