@@ -159,3 +159,6 @@ Replace retired US1 guide with US2, US_LOCALS1 and US_SPORTS1. Stream gzip XML p
 
 ### 0.2.24
 Use Android XML pull parser for guide parsing, reject document type declarations, and tolerate unsupported SAX security feature flags.
+
+### 0.2.25
+Publish guide results incrementally, reuse timestamp parsers, and add a read-only Filtered category for rejected non-adult playlist entries.

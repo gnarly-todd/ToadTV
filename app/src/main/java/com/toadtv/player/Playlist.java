@@ -28,7 +28,7 @@ public final class Playlist {
  private static final String FOREIGN="Foreign";
  public static final String ADULTS="Adults Only";
  public static final String EVENTS="Live Events / PPV";
- public static final String[] CATEGORIES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL,USA_LOCAL,USA_ENTERTAINMENT,MLB,NBA,NFL,NHL,SOCCER,USA_SPORTS,EVENTS,MOVIES,SHOWS,FOREIGN,ADULTS};
+ public static final String[] CATEGORIES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL,USA_LOCAL,USA_ENTERTAINMENT,MLB,NBA,NFL,NHL,SOCCER,USA_SPORTS,EVENTS,MOVIES,SHOWS,FOREIGN,ADULTS,"Filtered"};
  private static final String[] LOCAL_AFFILIATES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL};
  private static final Pattern COUNTRY_ID=Pattern.compile("\\.([a-z]{2})(?:@[^ ]*)?$",Pattern.CASE_INSENSITIVE);
  private static final Pattern CALL_SIGN=Pattern.compile("(?i)(?:^|[^A-Za-z0-9])([WK][A-Z]{2,3})(?:[- ]?(?:DT|TV|LD|CD)(?:\\d+)?)?(?=$|[^A-Za-z0-9])");
