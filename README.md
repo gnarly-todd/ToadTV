@@ -147,3 +147,6 @@ Remove low-resolution mockup crops; bundle high-resolution brand artwork when av
 
 ### 0.2.19
 Replace unavailable television logo URLs with dedicated TV logo repository assets; fail build rather than silently omit required logos.
+
+### 0.2.21
+Enable default US XMLTV guide, normalized channel ID and unambiguous display-name matching, now/next channel row information and periodic refresh.
