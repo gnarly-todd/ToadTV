@@ -1,6 +1,6 @@
 # ToadTV
 
-**Version 0.2.1 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.2.2 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
 
@@ -84,6 +84,8 @@ gradle --no-daemon :app:assembleDebug
 The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
 ## Changelog
+
+- **0.2.2** — Bundled category vector icons, independent active-tab and remote-focus styling, settings tab highlighting, larger centered channel artwork, SVG logo support, transparent-padding normalization, category-specific fallback icons and bounded logo downloads that update the visible list even after playlist refreshes. Failed logo requests retry after five minutes or a manual refresh.
 
 - **0.2.1** — Expanded free M3U sources, multiple custom playlists, live-event category, cached adult metadata, local PIN, and sampled stream health checks.
 
