@@ -76,7 +76,7 @@ public final class Playlist {
   };for(int i=0;i<groups.length;i++)for(String call:groups[i].split(" "))m.put(call,i);return m;
  }
  private static int affiliate(String name,String id){for(String v:new String[]{name,id}){Matcher m=CALL_SIGN.matcher(v);while(m.find()){Integer a=AFFILIATES.get(m.group(1).toUpperCase(Locale.ROOT));if(a!=null)return a;}}return -1;}
- private static boolean localCall(String name,String id){return Pattern.compile("\\b[WK][A-Z]{2,3}[- ](?i:DT|TV|LD|CD)(?:\\d+)?\\b").matcher(name+" "+id).find();}
+ private static boolean localCall(String name,String id){return Pattern.compile("\\b[WK][A-Z]{2,3}-(?i:DT|TV|LD|CD)(?:\\d+)?\\b").matcher(name+" "+id).find() || Pattern.compile("\\b[WK][A-Z]{2,3} (?:DT|TV|LD|CD)(?:\\d+)?\\b").matcher(name).find() && !norm(name).trim().equals("kids tv");}
  public static String classify(String group,String name){return classify(group,name,"","","");}
  public static String classify(String group,String name,String id,String explicitCountry,String sourceCountry){
   String g=norm(group),n=norm(GeoAvailability.clean(name)),c=country(id,explicitCountry,sourceCountry),both=g+n;
