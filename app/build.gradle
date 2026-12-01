@@ -12,6 +12,8 @@ android { namespace 'com.toadtv.player'; compileSdk 35
   }
  }
  buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
+ // Sideloaded Fire TV app; Play Store target policy does not apply.
+ lint { disable 'ExpiredTargetSdkVersion' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 def media3Version = '1.8.0'
