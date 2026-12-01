@@ -1,8 +1,14 @@
 # ToadTV
 
-**Version 0.1.6 | Android & Fire TV | Media3 ExoPlayer**
+**Version 0.2.0 | Android & Fire TV | Media3 ExoPlayer**
 
 ToadTV is an independent, account-free IPTV player for publicly available, authorized live streams and user-provided M3U playlists. No app-inserted advertising or telemetry.
+
+## Design & navigation
+
+ToadTV uses a charcoal/navy interface, lime focus indicators, teal accents, a custom toad-and-TV mascot, branded launcher icon and Fire TV banner. The category-first browser keeps the original 16 exclusive categories in the same order. Category tiles are color-coded by programming group, with actual channel counts. Home, Favorites, Search and Settings are accessible from a consistent navigation bar. Channel rows show source logos when available, favorites, category and optional guide data, without invented channel numbers or playback metadata.
+
+The player uses a cinematic overlay with source selection, adaptive quality, favorites, mute, closed-caption preference, and fullscreen controls. In fullscreen, controls hide automatically; Select, arrow keys or tapping the video reveals them, Menu toggles fullscreen and Back exits fullscreen. Playback settings include a preferred resolution and an optional fullscreen-on-start preference. Settings are organized into General, Playback, Appearance and About.
 
 ## Features
 
@@ -51,7 +57,7 @@ Minimum Android API 23; target API 32; compile API 35.
 - Select a channel to start playback.
 - Hold Select to toggle favorites.
 - Use the Fullscreen button, Fire TV Menu button or tap the video to enter fullscreen.
-- Back or Select exits fullscreen without restarting playback.
+- Select, arrow keys or a tap reveals fullscreen controls; Back exits fullscreen without restarting playback.
 
 ## Building from source
 
@@ -65,6 +71,8 @@ gradle --no-daemon :app:assembleDebug
 The workflow runs regression tests, compiles the APK and checks its signature and version. The versioned APK is uploaded as a workflow artifact. See `scripts/prepare-offline.sh` for offline dependencies.
 
 ## Changelog
+
+- **0.2.0** — Native UI redesign based on the ToadTV brand concept: branded icon/banner, responsive category cards, consistent navigation, channel list styling, settings sections, and cinematic fullscreen controls.
 
 - **0.1.6** — Category-first home screen with live channel counts, global Favorites and Search, and hierarchical Back navigation.
 

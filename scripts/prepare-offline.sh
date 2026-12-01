@@ -14,5 +14,5 @@ rm -rf "$GRADLE_USER_HOME/daemon" "$GRADLE_USER_HOME/workers" "$GRADLE_USER_HOME
 mkdir -p "$stage/sdk/platforms"
 cp -a "$ANDROID_HOME/platforms/android-35" "$stage/sdk/platforms/"
 cp -a "$GRADLE_HOME" "$stage/gradle"
-tar -czf "$PWD/ToadTV_0.1.6_Offline_Dependencies.tar.gz" -C "$stage" gradle-cache sdk gradle
-printf 'Dependency archive: %s\n' "$PWD/ToadTV_0.1.6_Offline_Dependencies.tar.gz"
+tar -czf "$PWD/ToadTV_0.2.0_Offline_Dependencies.tar.gz" -C "$stage" gradle-cache sdk gradle
+printf 'Dependency archive: %s\n' "$PWD/ToadTV_0.2.0_Offline_Dependencies.tar.gz"
