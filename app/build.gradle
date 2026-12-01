@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 23; versionName '0.2.15' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 24; versionName '0.2.16' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {

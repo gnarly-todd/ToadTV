@@ -135,3 +135,6 @@ Refresh bundled category vector artwork to match the mockup: network wordmarks, 
 
 ### 0.2.15
 Parallel playlist fetching (six workers), parse each response once, retain cached fallback, shorter network timeouts and precomputed network allowlist keys.
+
+### 0.2.16
+Use extracted original mockup artwork for the first eight categories, with local bitmap caching and aspect-preserving scaling.
