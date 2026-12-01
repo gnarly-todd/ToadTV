@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
   search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){query=s.toString();selected=0;selectedChannelKey=null;filter();}public void afterTextChanged(Editable e){}});root.addView(search);
   emptyMessage=secondary("",16);emptyMessage.setGravity(Gravity.CENTER);emptyMessage.setPadding(dp(16),dp(24),dp(16),dp(24));root.addView(emptyMessage);
   list=new ListView(this);list.setDivider(null);list.setDividerHeight(0);list.setPadding(0,dp(4),0,dp(4));list.setSelector(new android.graphics.drawable.ColorDrawable(0));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-  list.setOnItemClickListener((p,v,pos,id)->{if(pos>=shown.size())return;if("Filtered".equals(category)){Playlist.Channel c=shown.get(pos);new AlertDialog.Builder(this).setTitle(c.name).setMessage("Excluded by US channel allowlist or geographic/content rules. Original category: "+c.category+"\nID: "+c.id).setPositiveButton("OK",null).show();return;}selected=pos;selectedChannelKey=shown.get(pos).key();start(shown.get(pos));});
+  list.setOnItemClickListener((p,v,pos,id)->{if(pos>=shown.size())return;selected=pos;selectedChannelKey=shown.get(pos).key();start(shown.get(pos));});
   list.setOnItemLongClickListener((p,v,pos,id)->{if(pos>=shown.size()||"Filtered".equals(category))return false;toggleFav(shown.get(pos));filter();return true;});
   root.addView(secondary("Select to play  •  Hold Select to favorite  •  Back to home",12));filter();
   if(selectedChannelKey!=null){for(int i=0;i<shown.size();i++)if(selectedChannelKey.equals(shown.get(i).key())){selected=i;break;}}
