@@ -111,3 +111,6 @@ The workflow runs regression tests, compiles the APK and checks its signature an
 ## Limitations
 
 Channel availability and metadata depend on playlist providers. Generic network errors with unvalidated connectivity and uncertain checks are not treated as confirmed outages or regional denials. HTTP streams are unencrypted. Broadcasters may include their own advertising. Use only streams authorized for viewing; ToadTV does not bypass geographic restrictions. Device playback and Fire TV navigation require physical-device testing.
+
+### 0.2.8
+Local affiliate channel titles include city and US state abbreviation when supplied by channel metadata. Unknown locations remain unchanged; channel IDs and favorites are preserved.
