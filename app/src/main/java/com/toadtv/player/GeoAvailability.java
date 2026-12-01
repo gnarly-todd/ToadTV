@@ -34,7 +34,7 @@ public final class GeoAvailability {
   if(System.nanoTime()>=deadline||depth>3||!Playlist.valid(address)||Thread.currentThread().isInterrupted()||!visited.add(address))return State.UNKNOWN;
   HttpURLConnection h=null;
   try{
-   h=(HttpURLConnection)new URL(address).openConnection();int remaining=(int)Math.max(1,Math.min(timeout,java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())));h.setConnectTimeout(remaining);h.setReadTimeout(remaining);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.11");h.setRequestProperty("Accept-Encoding","identity");
+   h=(HttpURLConnection)new URL(address).openConnection();int remaining=(int)Math.max(1,Math.min(timeout,java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())));h.setConnectTimeout(remaining);h.setReadTimeout(remaining);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.12");h.setRequestProperty("Accept-Encoding","identity");
    int code=h.getResponseCode();String type=h.getContentType();type=type==null?"":type.toLowerCase(Locale.ROOT);String finalUrl=h.getURL().toString();boolean success=code>=200&&code<300;
    try(InputStream in=success?h.getInputStream():h.getErrorStream()){
     if(in==null)return definitiveHttpFailure(code)?State.OFFLINE:State.UNKNOWN;
@@ -66,9 +66,3 @@ public final class GeoAvailability {
  }
  private static boolean isBinaryMedia(byte[] b){return (b.length>=377&&(b[0]&255)==0x47&&(b[188]&255)==0x47&&(b[376]&255)==0x47)||(b.length>=8&&((b[4]=='f'&&b[5]=='t'&&b[6]=='y'&&b[7]=='p')||(b[4]=='s'&&b[5]=='t'&&b[6]=='y'&&b[7]=='p')||(b[4]=='m'&&b[5]=='o'&&b[6]=='o'&&b[7]=='f')));}
 }
-
-### 0.2.11
-Strict US station/network allowlist before merging and health scanning. Explicit 24/7 and PPV categories exempt. Foreign and unverified channels excluded.
-
-### 0.2.11
-Add Broadcast Atlas official free-stream playlist alongside existing ColdOpen source; expand recognized US public and national network names. Existing strict filtering and stream availability checks remain in place.

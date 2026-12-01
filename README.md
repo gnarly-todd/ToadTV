@@ -123,3 +123,6 @@ Strict US station/network allowlist before merging and health scanning. Explicit
 
 ### 0.2.11
 Add Broadcast Atlas official free-stream playlist alongside existing ColdOpen source; expand recognized US public and national network names. Existing strict filtering and stream availability checks remain in place.
+
+### 0.2.12
+Remove accidental Markdown from Java source; retain strict US filtering and additional playlist source.
