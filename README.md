@@ -156,3 +156,6 @@ Guide diagnostics, call-sign matching, timestamp handling and live player guide 
 
 ### 0.2.23
 Replace retired US1 guide with US2, US_LOCALS1 and US_SPORTS1. Stream gzip XML parsing to limit memory use.
+
+### 0.2.24
+Use Android XML pull parser for guide parsing, reject document type declarations, and tolerate unsupported SAX security feature flags.
