@@ -1,6 +1,13 @@
-# ToadTV 0.1.2 — Media3
+# ToadTV 0.1.3 — Media3
 
 Independent Android / Fire TV player for publicly available authorized IPTV streams. No account, telemetry, or app-inserted advertising.
+
+## Changes in 0.1.3
+
+- On-device background checks for geo-tagged channels, with three workers and bounded reads.
+- Remove the geo-blocked label when a source is verified accessible; hide a channel only when all its sources report explicit regional denial.
+- Generic HTTP errors, timeouts and uncertain probes remain visible with original labels. Actual playback updates availability.
+- Recheck when refreshing playlists or reopening the app; no proxy or geographic restriction bypass.
 
 ## Changes in 0.1.2
 
@@ -17,7 +24,7 @@ Independent Android / Fire TV player for publicly available authorized IPTV stre
 - Audio focus, decoder release and reconnect after backgrounding.
 - Stream diagnostics redact URL paths and query parameters.
 
-Package: com.toadtv.player; version code 3; minimum API 23, target API 32, compile API 35.
+Package: com.toadtv.player; version code 4; minimum API 23, target API 32, compile API 35.
 
 ## Build
 
