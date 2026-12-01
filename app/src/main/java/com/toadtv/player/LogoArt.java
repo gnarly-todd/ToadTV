@@ -52,6 +52,11 @@ final class LogoArt extends Drawable {
   else {String start=new String(data,0,Math.min(data.length,4096),java.nio.charset.StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);if(start.contains("<svg")&&!start.contains("<!doctype")&&!start.contains("<!entity")){SVG svg=SVG.getFromInputStream(new ByteArrayInputStream(data));float ratio=svg.getDocumentAspectRatio();if(!(ratio>0)||Float.isInfinite(ratio)||Float.isNaN(ratio))ratio=1;int w=ratio>=1?384:Math.max(1,(int)(384*ratio)),h=ratio>=1?Math.max(1,(int)(384/ratio)):384;bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);svg.setDocumentWidth(w);svg.setDocumentHeight(h);svg.renderToCanvas(new Canvas(bitmap));}}
   return trim(bitmap);
  }
+ static boolean needsDarkBackground(Bitmap b){
+  int w=b.getWidth(),h=b.getHeight(),step=Math.max(1,Math.min(w,h)/64),bright=0,dark=0,transparent=0,total=0;
+  for(int y=0;y<h;y+=step)for(int x=0;x<w;x+=step){int c=b.getPixel(x,y);total++;if(Color.alpha(c)<80){transparent++;continue;}int lum=(Color.red(c)*299+Color.green(c)*587+Color.blue(c)*114)/1000;if(lum>205)bright++;else if(lum<100)dark++;}
+  return transparent>total/20&&bright>dark*2;
+ }
  static Bitmap trim(Bitmap b){if(b==null)return null;int w=b.getWidth(),h=b.getHeight();if(w<1||h<1)return null;
   int[] pixels=new int[w*h];b.getPixels(pixels,0,w,0,0,w,h);
   int l=w,t=h,r=-1,d=-1;for(int y=0;y<h;y++)for(int x=0;x<w;x++){if(Color.alpha(pixels[y*w+x])>20){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);d=Math.max(d,y);}}

@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
   int i=LogoArt.index(c.category);icon.setBackground(tileBackground(0xff0b1c27,BORDER));icon.setImageDrawable(new LogoArt(i,LogoArt.tone(i)));icon.setContentDescription(c.name+" logo");
   if(!prefs.getString("logos","on").equals("on"))return;
   String url=c.logo;if(!Playlist.valid(url))return;
-  Bitmap b=logos.get(url);if(b!=null){icon.setImageBitmap(b);icon.setBackground(tileBackground(0xffe7edf1,0xff8fa7b6));return;}fetchLogo(url);
+  Bitmap b=logos.get(url);if(b!=null){icon.setImageBitmap(b);icon.setBackground(LogoArt.needsDarkBackground(b)?tileBackground(0xff0b1c27,BORDER):tileBackground(0xffe7edf1,0xff8fa7b6));return;}fetchLogo(url);
  }
  String normalizedLogoUrl(String url){
   try{Uri u=Uri.parse(url);if("github.com".equalsIgnoreCase(u.getHost())){String path=u.getEncodedPath();if(path!=null&&path.contains("/blob/"))return "https://raw.githubusercontent.com"+path.replaceFirst("/blob/","/");}return url;}catch(Exception e){return url;}
