@@ -290,7 +290,7 @@ public class MainActivity extends Activity {
  List<Playlist.Channel> readChannelList(DataInputStream in)throws IOException{
   int n=libraryCount(in,200000);ArrayList<Playlist.Channel> list=new ArrayList<>(n);for(int i=0;i<n;i++){
    String name=in.readUTF(),id=in.readUTF(),group=in.readUTF(),logo=in.readUTF(),country=in.readUTF(),cat=in.readUTF();
-   Playlist.Channel c=new Playlist.Channel(name,id,group,logo,country,"");c.country=country;c.category=cat;c.city=in.readUTF();c.state=in.readUTF();c.geoTagged=in.readBoolean();
+   Playlist.Channel c=new Playlist.Channel(name,id,group,logo,country,cat,in.readUTF(),in.readUTF(),in.readBoolean());
    int streams=libraryCount(in,10000);for(int j=0;j<streams;j++)c.urls.add(in.readUTF());c.logoUrls.clear();int art=libraryCount(in,10000);for(int j=0;j<art;j++)c.logoUrls.add(in.readUTF());if(!c.urls.isEmpty())list.add(c);
   }return list;
  }
@@ -349,7 +349,7 @@ public class MainActivity extends Activity {
     result=processLibrary(all,true);
     // Preserve a usable snapshot when some sources fail rather than replacing it with an incomplete library.
     boolean partial; synchronized(errs){partial=!errs.isEmpty();}
-    if(usableLibrary(result)&&(!published||!partial)){saveLibrary(signature,result);}else if(published&&partial){result=null;}
+    if(partial&&(published||usableLibrary(readLibrary(signature)))){result=null;}else if(usableLibrary(result)){saveLibrary(signature,result);}
    }catch(Exception e){android.util.Log.e("ToadTV","Library refresh failed",e);synchronized(errs){errs.add("Library refresh failed");}}
    finally{
     final List<List<Playlist.Channel>> ready=result;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}
