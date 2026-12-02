@@ -313,11 +313,31 @@ public class MainActivity extends Activity {
    settingRow("Source policy","Public and user-provided authorized streams only",()->new AlertDialog.Builder(this).setTitle("Source policy").setMessage("Geo-blocked channels are hidden when all sources explicitly report a regional restriction. Uncertain checks remain visible. No geographic restriction bypass.").setPositiveButton("OK",null).show());break;
   default:
    settingRow("Channel filtering",channelFiltering()?"On • automatic channel selection":"Off • show automatically excluded channels",()->setChannelFiltering(!channelFiltering()));
-   settingRow("Playlist sources","Choose enabled public M3U sources",()->sourceSettings());settingRow("Custom playlists","Add, remove or edit multiple public M3U URLs",()->customPlaylists());settingRow("Stream health check",auditRunning?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels",()->audit());settingRow("Adults Only PIN","Set or change local parental PIN",()->adultPin(()->setAdultPin(true)));settingRow("XMLTV guide","Configure the optional program guide URL",()->editUrl("Public XMLTV guide URL","epg",()->loadGuide(true)));settingRow("Refresh channels","Refresh now; saved channels remain available",()->refresh(true));settingRow("Refresh program guide",guideStatus,()->{loadGuide(true);Toast.makeText(this,guideStatus,Toast.LENGTH_LONG).show();});
+   settingRow("Playlist sources","Choose enabled public M3U sources",()->sourceSettings());settingRow("Custom playlists",customUrls().size()+" configured • Add, edit or delete",()->customPlaylists());settingRow("Stream health check",auditRunning?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels",()->audit());settingRow("Adults Only PIN","Set or change local parental PIN",()->adultPin(()->setAdultPin(true)));settingRow("XMLTV guide","Configure the optional program guide URL",()->editUrl("Public XMLTV guide URL","epg",()->loadGuide(true)));settingRow("Refresh channels","Refresh now; saved channels remain available",()->refresh(true));settingRow("Refresh program guide",guideStatus,()->{loadGuide(true);Toast.makeText(this,guideStatus,Toast.LENGTH_LONG).show();});
  }}
- ArrayList<String> customUrls(){ArrayList<String> result=new ArrayList<>();String legacy=prefs.getString("custom","");if(Playlist.valid(legacy))result.add(legacy);for(String url:prefs.getString("customUrls","").split("\\n"))if(Playlist.valid(url)&&!result.contains(url))result.add(url);return result;}
- void customPlaylists(){ArrayList<String> urls=customUrls();EditText edit=new EditText(this);edit.setText(android.text.TextUtils.join("\n",urls));edit.setHint("One public HTTP(S) M3U URL per line");edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_VARIATION_URI);edit.setMinLines(4);
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Custom public playlists").setView(edit).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{LinkedHashSet<String> clean=new LinkedHashSet<>();for(String line:edit.getText().toString().split("\\r?\\n")){String url=line.trim();if(url.isEmpty())continue;if(!Playlist.valid(url)){edit.setError("Use valid HTTP(S) URLs only");return;}clean.add(url);}if(clean.size()>20){edit.setError("Maximum 20 playlists");return;}prefs.edit().remove("custom").putString("customUrls",android.text.TextUtils.join("\n",clean)).apply();dialog.dismiss();refresh(true);}));dialog.show();}
+ ArrayList<String> customUrls(){ArrayList<String> result=new ArrayList<>();String legacy=prefs.getString("custom","").trim();if(Playlist.valid(legacy))result.add(legacy);for(String line:prefs.getString("customUrls","").split("\\r?\\n")){String url=line.trim();if(Playlist.valid(url)&&!result.contains(url))result.add(url);}return result;}
+ String customNameKey(String url){return "customPlaylistName."+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8));}
+ void customPlaylists(){
+  ArrayList<String> original=customUrls(),draft=new ArrayList<>(original);Map<String,String> names=new HashMap<>();for(String url:draft)names.put(url,prefs.getString(customNameKey(url),""));
+  LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(8),dp(16),dp(4));
+  TextView summary=secondary("",14);body.addView(summary);
+  ListView entries=new ListView(this);entries.setFocusable(true);entries.setItemsCanFocus(false);body.addView(entries,new LinearLayout.LayoutParams(-1,dp(236)));
+  ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,new ArrayList<String>());entries.setAdapter(adapter);
+  Runnable redraw=()->{adapter.clear();for(int i=0;i<draft.size();i++){String url=draft.get(i),name=names.get(url);String label=name==null||name.isEmpty()?"Playlist "+(i+1):name;adapter.add(label+"  •  "+Playlist.redact(url));}adapter.notifyDataSetChanged();summary.setText(draft.isEmpty()?"No playlists. Select Add playlist to get started.":draft.size()+" saved in this list. Select a playlist to edit or delete it.");};
+  redraw.run();
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Custom playlists").setView(body).setPositiveButton("Save",null).setNeutralButton("Add playlist",null).setNegativeButton("Cancel",null).create();
+  entries.setOnItemClickListener((list,view,position,id)->{if(position<0||position>=draft.size())return;String url=draft.get(position);String name=names.get(url);new AlertDialog.Builder(this).setTitle(name==null||name.isEmpty()?"Playlist "+(position+1):name).setItems(new String[]{"Edit playlist","Delete playlist"},(d,i)->{if(i==0)editCustomPlaylist(draft,names,position,redraw);else new AlertDialog.Builder(this).setTitle("Delete playlist?").setMessage("Only this playlist will be removed. Other playlists will remain. Select Save in the playlist manager to apply.").setPositiveButton("Delete",(confirm,which)->{draft.remove(position);names.remove(url);redraw.run();}).setNegativeButton("Cancel",null).show();}).show();});
+  dialog.setOnShowListener(d->{dialog.getButton(-3).setOnClickListener(v->{if(draft.size()>=20){Toast.makeText(this,"Maximum 20 custom playlists",0).show();return;}editCustomPlaylist(draft,names,-1,redraw);});dialog.getButton(-1).setOnClickListener(v->{SharedPreferences.Editor save=prefs.edit().remove("custom").putString("customUrls",android.text.TextUtils.join("\n",draft));for(String url:original)if(!draft.contains(url))save.remove(customNameKey(url));for(String url:draft)save.putString(customNameKey(url),names.get(url)==null?"":names.get(url));save.apply();dialog.dismiss();renderSettings();if(!original.equals(draft))refresh(true);Toast.makeText(this,"Custom playlists saved",0).show();});});dialog.show();
+ }
+ void editCustomPlaylist(ArrayList<String> draft,Map<String,String> names,int position,Runnable redraw){
+  String old=position<0?"":draft.get(position);
+  LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(dp(20),dp(8),dp(20),dp(8));
+  EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Playlist name (optional)");name.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);name.setText(names.get(old)==null?"":names.get(old));fields.addView(name,new LinearLayout.LayoutParams(-1,-2));
+  EditText address=new EditText(this);address.setSingleLine(true);address.setHint("https://example.com/playlist.m3u");address.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);address.setText(old);fields.addView(address,new LinearLayout.LayoutParams(-1,-2));
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle(position<0?"Add playlist":"Edit playlist").setView(fields).setPositiveButton(position<0?"Add":"Update",null).setNegativeButton("Cancel",null).create();
+  dialog.setOnShowListener(d->{dialog.getButton(-1).setOnClickListener(v->{String url=address.getText().toString().trim();if(!Playlist.valid(url)){address.setError("Enter a valid HTTP(S) playlist URL");return;}if(draft.contains(url)&&!url.equals(old)){address.setError("This playlist is already in the list");return;}if(position<0)draft.add(url);else{draft.set(position,url);if(!old.equals(url))names.remove(old);}names.put(url,name.getText().toString().trim());dialog.dismiss();redraw.run();});});
+  dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+ }
  String pinHash(String pin,String salt){try{javax.crypto.SecretKeyFactory f=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1");byte[] bytes=f.generateSecret(new javax.crypto.spec.PBEKeySpec(pin.toCharArray(),android.util.Base64.decode(salt,2),30000,256)).getEncoded();return android.util.Base64.encodeToString(bytes,2);}catch(Exception e){return "";}}
  void setAdultPin(boolean changing){pinDialog(changing?"Change Adults Only PIN":"Set Adults Only PIN",pin->{byte[] random=new byte[16];new java.security.SecureRandom().nextBytes(random);String salt=android.util.Base64.encodeToString(random,2);String hash=pinHash(pin,salt);if(hash.isEmpty())return;prefs.edit().putString("adultSalt",salt).putString("adultHash",hash).apply();adultsUnlocked=false;Toast.makeText(this,"PIN saved. Select Adults Only to unlock.",0).show();});}
  interface PinAction{void run(String pin);}
@@ -338,7 +358,8 @@ public class MainActivity extends Activity {
  List<Playlist.Channel> builtinUhdRows()throws IOException{return Playlist.parse(builtinUhdPlaylist(),"US");}
  File playlistFile(String url){return new File(getCacheDir(),"m3u-"+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)));}
  String playlistCountry(String url){return (url.equals(SOURCES[2])||url.equals(SOURCES[7])||BUILTIN_UHD.equals(url))?"US":"";}
- String librarySignature(List<String> urls){return UUID.nameUUIDFromBytes((android.text.TextUtils.join("\n",urls)+"\ncustom:\n"+android.text.TextUtils.join("\n",customUrls())).getBytes(StandardCharsets.UTF_8)).toString();}
+ List<String> publishedCustomUrls=null;
+ String librarySignature(List<String> urls,List<String> custom){return UUID.nameUUIDFromBytes((android.text.TextUtils.join("\n",urls)+"\ncustom:\n"+android.text.TextUtils.join("\n",custom)).getBytes(StandardCharsets.UTF_8)).toString();}
  android.util.AtomicFile libraryFile(String signature){return new android.util.AtomicFile(new File(getFilesDir(),"library-v1-"+signature+".bin"));}
  void writeChannelList(DataOutputStream out,List<Playlist.Channel> list)throws IOException{
   out.writeInt(list.size());for(Playlist.Channel c:list){out.writeUTF(c.name);out.writeUTF(c.id);out.writeUTF(c.group);out.writeUTF(c.logo);out.writeUTF(c.country);out.writeUTF(c.category);out.writeUTF(c.city);out.writeUTF(c.state);out.writeBoolean(c.geoTagged);out.writeInt(c.urls.size());for(String u:c.urls)out.writeUTF(u);out.writeInt(c.logoUrls.size());for(String u:c.logoUrls)out.writeUTF(u);out.writeInt(c.customStreams.size());for(String u:c.customStreams)out.writeUTF(u);}
@@ -370,21 +391,21 @@ public class MainActivity extends Activity {
  void refresh(boolean force){
   if(refreshRunning){if(force){refreshQueued=true;Toast.makeText(this,"Refresh queued",0).show();}return;}
   refreshRunning=true;loading=channels.isEmpty()&&rejected.isEmpty();logoFailed.clear();if(loading)updateStatus("Loading saved channels…");
-  Set<String> en=enabled();ArrayList<String> urls=new ArrayList<>();for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i))urls.add(SOURCES[i]);for(String url:customUrls())if(!urls.contains(url))urls.add(url);
-  final Set<String> customSourceUrls=new HashSet<>(customUrls());
-  final String signature=librarySignature(urls),attemptKey="libraryAttempt."+signature,coverageKey="libraryCoverage."+signature;
+  Set<String> en=enabled();final ArrayList<String> customSnapshot=customUrls();ArrayList<String> urls=new ArrayList<>();for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i))urls.add(SOURCES[i]);for(String url:customSnapshot)if(!urls.contains(url))urls.add(url);
+  final Set<String> customSourceUrls=new HashSet<>(customSnapshot);
+  final String signature=librarySignature(urls,customSnapshot),attemptKey="libraryAttempt."+signature,coverageKey="libraryCoverage."+signature;
   new Thread(()->{
    ArrayList<String> errs=new ArrayList<>();boolean published=false;List<List<Playlist.Channel>> result=null;
    try{
     if(!force){
      List<List<Playlist.Channel>> cached=readLibrary(signature);
      if(usableLibrary(cached)){
-      final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed)publishLibrary(ready,false);});published=true;
+      final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed&&customSnapshot.equals(customUrls())){publishLibrary(ready,false);publishedCustomUrls=new ArrayList<>(customSnapshot);}});published=true;
      }else{
       // One-time migration from the previous raw M3U cache without waiting for the network.
       ArrayList<Playlist.Channel> raw=new ArrayList<>();Set<String> cachedCoverage=new HashSet<>();long oldest=System.currentTimeMillis();boolean allFresh=!urls.isEmpty();
       for(String url:urls){if(BUILTIN_UHD.equals(url)){raw.addAll(builtinUhdRows());cachedCoverage.add(url);continue;}File f=playlistFile(url);if(!f.exists()){allFresh=false;continue;}try{List<Playlist.Channel> rows=Playlist.parse(read(f),playlistCountry(url));if(rows.isEmpty()){allFresh=false;continue;}if(customSourceUrls.contains(url))Playlist.markCustom(rows);raw.addAll(rows);cachedCoverage.add(url);oldest=Math.min(oldest,f.lastModified());if(System.currentTimeMillis()-f.lastModified()>=LIBRARY_TTL)allFresh=false;}catch(Exception e){allFresh=false;}}
-      if(!raw.isEmpty()){cached=processLibrary(raw,false);if(usableLibrary(cached)){boolean saved=saveLibrary(signature,cached);if(saved){SharedPreferences.Editor edit=prefs.edit().putStringSet(coverageKey,cachedCoverage);if(allFresh)edit.putLong(attemptKey,oldest);edit.apply();}final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed)publishLibrary(ready,false);});published=true;}}
+      if(!raw.isEmpty()){cached=processLibrary(raw,false);if(usableLibrary(cached)){boolean saved=saveLibrary(signature,cached);if(saved){SharedPreferences.Editor edit=prefs.edit().putStringSet(coverageKey,cachedCoverage);if(allFresh)edit.putLong(attemptKey,oldest);edit.apply();}final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed&&customSnapshot.equals(customUrls())){publishLibrary(ready,false);publishedCustomUrls=new ArrayList<>(customSnapshot);}});published=true;}}
      }
      long last=prefs.getLong(attemptKey,0L),now=System.currentTimeMillis();
      if(published&&last>0&&now>=last&&now-last<LIBRARY_TTL)return;
@@ -394,7 +415,7 @@ public class MainActivity extends Activity {
     if(urls.isEmpty()){result=Arrays.asList(new ArrayList<Playlist.Channel>(),new ArrayList<Playlist.Channel>());saveLibrary(signature,result);return;}
     ArrayList<Playlist.Channel> all=new ArrayList<>();Set<String> coverage=new HashSet<>();
     ExecutorService downloads=Executors.newFixedThreadPool(Math.max(1,Math.min(10,urls.size())));
-    ArrayList<Future<List<Playlist.Channel>>> jobs=new ArrayList<>();final long deadline=android.os.SystemClock.elapsedRealtime()+25000L;
+    ArrayList<Future<List<Playlist.Channel>>> jobs=new ArrayList<>();final long deadline=android.os.SystemClock.elapsedRealtime()+25000L*Math.max(1,(urls.size()+9)/10);
     try{
      for(String url:urls)jobs.add(downloads.submit(()->{
       if(BUILTIN_UHD.equals(url))return builtinUhdRows();File f=playlistFile(url);String country=playlistCountry(url);
@@ -412,7 +433,7 @@ public class MainActivity extends Activity {
    }catch(Exception e){android.util.Log.e("ToadTV","Library refresh failed",e);synchronized(errs){errs.add("Library refresh failed");}}
    finally{
     final List<List<Playlist.Channel>> ready=result;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}
-    runOnUiThread(()->{if(destroyed)return;loading=false;refreshRunning=false;failures=errors;if(ready!=null)publishLibrary(ready,urls.isEmpty());else refreshGeoUi();
+    runOnUiThread(()->{if(destroyed)return;loading=false;refreshRunning=false;if(!customSnapshot.equals(customUrls())){refreshQueued=false;refresh(true);return;}failures=errors;boolean customChanged=publishedCustomUrls!=null&&!publishedCustomUrls.equals(customSnapshot);if(ready!=null){publishLibrary(ready,urls.isEmpty()||customChanged);if(usableLibrary(ready)||urls.isEmpty()||customChanged)publishedCustomUrls=new ArrayList<>(customSnapshot);}else if(customChanged){List<List<Playlist.Channel>> cached=readLibrary(signature);if(cached==null)cached=Arrays.asList(new ArrayList<Playlist.Channel>(),new ArrayList<Playlist.Channel>());publishLibrary(cached,true);publishedCustomUrls=new ArrayList<>(customSnapshot);}else refreshGeoUi();
      if(refreshQueued){refreshQueued=false;refresh(true);return;}
      if(channels.isEmpty()&&rejected.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");
      else if(playing)latestStatus=channels.size()+" channels";
