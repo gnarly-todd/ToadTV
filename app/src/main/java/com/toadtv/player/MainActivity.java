@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
     LinearLayout labels=new LinearLayout(MainActivity.this);labels.setOrientation(1);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(12);item.addView(labels,lp);name=heading("",16);name.setPadding(0,0,0,0);name.setMaxLines(2);labels.addView(name);detail=secondary("",12);detail.setPadding(0,dp(3),0,0);detail.setMaxLines(4);labels.addView(detail);
     TextView arrow=heading("›",23);arrow.setTextColor(ACCENT);item.addView(arrow);wrapper.setTag(new Object[]{icon,star,name,detail});
    }else{wrapper=(LinearLayout)reuse;Object[] parts=(Object[])wrapper.getTag();icon=(ImageView)parts[0];star=(TextView)parts[1];name=(TextView)parts[2];detail=(TextView)parts[3];}
-   Playlist.Channel c=items.get(pos);boolean fav=favorites.contains(c.key());star.setText(fav?"★":"☆");star.setTextColor(fav?ACCENT:MUTED);name.setText(displayName(c));String epg="Filtered".equals(category)&&!onlyFav&&!globalSearch?null:guideFor(c);detail.setText(c.category+qualityLabel(c)+(epg==null?"":"\n"+epg)+(GeoAvailability.aggregate(c.urls,geoStates)==GeoAvailability.State.AVAILABLE?"  •  Reachable":""));
+   Playlist.Channel c=items.get(pos);boolean fav=favorites.contains(c.key());star.setText(fav?"★":"☆");star.setTextColor(fav?ACCENT:MUTED);name.setText(displayName(c));String epg="Filtered".equals(category)&&!onlyFav&&!globalSearch?null:guideFor(c);detail.setText(c.category+qualityLabel(c)+(c.urls.size()>1?"  •  "+c.urls.size()+" sources":"")+(epg==null?"":"\n"+epg)+(GeoAvailability.aggregate(c.urls,geoStates)==GeoAvailability.State.AVAILABLE?"  •  Reachable":""));
    if("Filtered".equals(category)&&!onlyFav&&!globalSearch){icon.setImageDrawable(new LogoArt(15,LogoArt.tone(15)));}else bindLogo(icon,c);return wrapper;
   }
  }
@@ -447,10 +447,10 @@ public class MainActivity extends Activity {
   }return list;
  }
  List<List<Playlist.Channel>> readLibrary(String signature){
-  try(DataInputStream in=new DataInputStream(new BufferedInputStream(libraryFile(signature).openRead()))){if(in.readInt()!=5)throw new IOException("Unsupported library cache");return Arrays.asList(readChannelList(in),readChannelList(in));}catch(Exception e){return null;}
+  try(DataInputStream in=new DataInputStream(new BufferedInputStream(libraryFile(signature).openRead()))){if(in.readInt()!=6)throw new IOException("Unsupported library cache");return Arrays.asList(readChannelList(in),readChannelList(in));}catch(Exception e){return null;}
  }
  boolean saveLibrary(String signature,List<List<Playlist.Channel>> library){
-  android.util.AtomicFile file=libraryFile(signature);FileOutputStream raw=null;try{raw=file.startWrite();DataOutputStream out=new DataOutputStream(new BufferedOutputStream(raw));out.writeInt(5);writeChannelList(out,library.get(0));writeChannelList(out,library.get(1));out.flush();file.finishWrite(raw);return true;}catch(Exception e){if(raw!=null)file.failWrite(raw);android.util.Log.w("ToadTV","Library cache write failed",e);return false;}
+  android.util.AtomicFile file=libraryFile(signature);FileOutputStream raw=null;try{raw=file.startWrite();DataOutputStream out=new DataOutputStream(new BufferedOutputStream(raw));out.writeInt(6);writeChannelList(out,library.get(0));writeChannelList(out,library.get(1));out.flush();file.finishWrite(raw);return true;}catch(Exception e){if(raw!=null)file.failWrite(raw);android.util.Log.w("ToadTV","Library cache write failed",e);return false;}
  }
  List<List<Playlist.Channel>> processLibrary(List<Playlist.Channel> all,boolean allowMetadataDownload){
   applyAdultMetadata(all,allowMetadataDownload);List<Playlist.Channel> accepted=new ArrayList<>(),excluded=new ArrayList<>();for(Playlist.Channel c:all){if(Playlist.ADULTS.equals(c.category)){if(c.explicitAdultSource)accepted.add(c);else if(!c.customStreams.isEmpty())accepted.add(Playlist.customCopy(c));}else if(Playlist.realUsChannel(c))accepted.add(c);else excluded.add(c);}return Arrays.asList(Playlist.merge(accepted),Playlist.merge(excluded));
