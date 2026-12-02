@@ -21,16 +21,19 @@ public final class GeoAvailability {
  public static boolean unavailable(State s){return s==State.RESTRICTED||s==State.OFFLINE;}
  public static boolean regionalDenial(int code,String body){return (code==200||code==400||code==401||code==403||code==404||code==451)&&body!=null&&REGION.matcher(body).find();}
  public static boolean definitiveHttpFailure(int code){return code==400||code==401||code==403||code==404||code==405||code==410||code==451||code>=500&&code<=599;}
- public static State probe(String url){
-  State first=probe(url,0,new HashSet<String>(),System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8),2500);
+ public static final class Quality {public int height;public float fps;public String hdr="";}
+ public static Quality manifestQuality(String body){Quality best=new Quality();if(body==null)return best;for(String line:body.split("\\r?\\n")){if(!line.startsWith("#EXT-X-STREAM-INF:"))continue;Matcher size=Pattern.compile("(?:[:,])RESOLUTION=(\\d+)x(\\d+)",Pattern.CASE_INSENSITIVE).matcher(line);if(!size.find())continue;try{int h=Integer.parseInt(size.group(2));if(h<=best.height||h>8640)continue;best.height=h;best.fps=0;best.hdr="";Matcher fps=Pattern.compile("(?:[:,])FRAME-RATE=([0-9.]+)").matcher(line);if(fps.find())best.fps=Float.parseFloat(fps.group(1));Matcher range=Pattern.compile("(?:[:,])VIDEO-RANGE=(PQ|HLG|SDR)").matcher(line);if(range.find())best.hdr=range.group(1);}catch(Exception ignored){}}return best;}
+ public static State probe(String url){return probe(url,new Quality());}
+ public static State probe(String url,Quality quality){
+  State first=probe(url,0,new HashSet<String>(),System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(8),2500,quality);
   // Only repeat definitive failures. Transient connection errors remain unknown.
   if((!unavailable(first)&&first!=State.UNREACHABLE)||Thread.currentThread().isInterrupted())return first;
-  State second=probe(url,0,new HashSet<String>(),System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10),4000);
+  State second=probe(url,0,new HashSet<String>(),System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(10),4000,quality);
   if(second==State.AVAILABLE)return second;
   if(first==State.UNREACHABLE&&second==State.UNREACHABLE)return State.UNREACHABLE;
   return unavailable(first)&&unavailable(second)?(first==State.RESTRICTED&&second==State.RESTRICTED?State.RESTRICTED:State.OFFLINE):State.UNKNOWN;
  }
- private static State probe(String address,int depth,Set<String> visited,long deadline,int timeout){
+ private static State probe(String address,int depth,Set<String> visited,long deadline,int timeout,Quality quality){
   if(System.nanoTime()>=deadline||depth>3||!Playlist.valid(address)||Thread.currentThread().isInterrupted()||!visited.add(address))return State.UNKNOWN;
   HttpURLConnection h=null;
   try{
@@ -46,13 +49,13 @@ public final class GeoAvailability {
     if(!success)return definitiveHttpFailure(code)?State.OFFLINE:State.UNKNOWN;
     if(body.startsWith("\uFEFF"))body=body.substring(1);
     if(body.startsWith("#EXTM3U")){
-     ArrayList<String> links=new ArrayList<>();boolean master=body.contains("#EXT-X-STREAM-INF");
+     ArrayList<String> links=new ArrayList<>();boolean master=body.contains("#EXT-X-STREAM-INF");if(master&&depth==0){Quality detected=manifestQuality(body);if(detected.height>0){quality.height=detected.height;quality.fps=detected.fps;quality.hdr=detected.hdr;}}
      for(String line:body.split("\\r?\\n")){line=line.trim();if(!line.isEmpty()&&!line.startsWith("#"))links.add(line);}
      if(links.isEmpty())return State.UNKNOWN;
      // Master: try two variants, media playlist: try newest two segments (older segments may have expired).
      if(!master)Collections.reverse(links);
      int tries=Math.min(2,links.size());boolean failed=true,blocked=true,transport=true;
-     for(int k=0;k<tries;k++){State nested=probe(new URL(new URL(finalUrl),links.get(k)).toString(),depth+1,new HashSet<>(visited),deadline,timeout);if(nested==State.AVAILABLE)return State.AVAILABLE;if(!unavailable(nested))failed=false;if(nested!=State.RESTRICTED)blocked=false;if(nested!=State.UNREACHABLE)transport=false;}
+     for(int k=0;k<tries;k++){State nested=probe(new URL(new URL(finalUrl),links.get(k)).toString(),depth+1,new HashSet<>(visited),deadline,timeout,quality);if(nested==State.AVAILABLE)return State.AVAILABLE;if(!unavailable(nested))failed=false;if(nested!=State.RESTRICTED)blocked=false;if(nested!=State.UNREACHABLE)transport=false;}
      if(master&&links.size()>tries)return State.UNKNOWN;
      return failed?(blocked?State.RESTRICTED:State.OFFLINE):transport?State.UNREACHABLE:State.UNKNOWN;
     }
