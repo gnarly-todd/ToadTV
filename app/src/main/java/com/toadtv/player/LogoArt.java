@@ -10,7 +10,7 @@ import com.caverock.androidsvg.SVG;
 final class LogoArt extends Drawable {
  private static final android.graphics.Picture[] BRAND=new android.graphics.Picture[17];
  static void initialize(android.content.Context context){
- for(int i:new int[]{0,1,2,3,4,6,7,8,9}){try(InputStream in=context.getAssets().open("category/"+i+".png")){Bitmap bitmap=trim(BitmapFactory.decodeStream(in));if(bitmap==null||Math.max(bitmap.getWidth(),bitmap.getHeight())<128)continue;android.graphics.Picture pic=new android.graphics.Picture();Canvas canvas=pic.beginRecording(bitmap.getWidth(),bitmap.getHeight());canvas.drawBitmap(bitmap,0,0,new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));pic.endRecording();BRAND[i]=pic;}catch(Exception ignored){}}
+ for(int i:new int[]{0,1,2,3,4,6,7,8,9}){try(InputStream in=context.getAssets().open("category/"+i+".png")){Bitmap bitmap=trim(BitmapFactory.decodeStream(in));if(bitmap==null||Math.max(bitmap.getWidth(),bitmap.getHeight())<128)continue;android.graphics.Picture pic=new android.graphics.Picture();Canvas canvas=pic.beginRecording(bitmap.getWidth(),bitmap.getHeight());Paint artPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);if(i==2)artPaint.setColorFilter(new PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN));canvas.drawBitmap(bitmap,0,0,artPaint);pic.endRecording();BRAND[i]=pic;}catch(Exception ignored){}}
  }
  private final int category, tone;
  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -25,7 +25,7 @@ final class LogoArt extends Drawable {
   switch(category){
    case 0:c.drawCircle(32,32,26,p);label(c,"abc",25,33,0xff0b1521);break;
    case 1:label(c,"CBS",25,32,tone);break;
-   case 2:label(c,"FOX",25,32,0xff00a9e8);break;
+   case 2:label(c,"FOX",25,32,Color.WHITE);break;
    case 3:for(int i=0;i<6;i++){c.save();c.rotate(-75+i*30,32,43);fill(new int[]{0xfff5c74b,0xfff39135,0xffed5260,0xffa76bd7,0xff5599f6,0xff4dcc80}[i]);c.drawRoundRect(25,8,39,39,7,7,p);c.restore();}break;
    case 4:label(c,"USA",25,32,tone);break;
    case 5:fill(0xffe34c38);path(c,12,24,52,24,46,57,18,57);fill(0xfff5f5f5);path(c,19,24,25,24,28,57,23,57);path(c,31,24,37,24,35,57,29,57);path(c,43,24,49,24,41,57,36,57);fill(0xffffe2a5);for(int i=0;i<5;i++)c.drawCircle(14+i*9,19-(i%2)*6,7,p);break;
