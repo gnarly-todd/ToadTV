@@ -320,7 +320,7 @@ public class MainActivity extends Activity {
  void armTimeout(final int gen,final ExoPlayer target){cancelTimeout();timeoutTask=()->{if(playing&&gen==playGeneration&&target==engine&&target.getPlayWhenReady()&&target.getPlaybackState()!=Player.STATE_READY){if(current!=null&&attempt>=0&&attempt<current.urls.size())playbackFailed(current.urls.get(attempt));recover("Connection or buffering timed out",false);}};handler.postDelayed(timeoutTask,45000);}
  void releaseEngine(){if(reconnectTask!=null)handler.removeCallbacks(reconnectTask);if(watchdogTask!=null)handler.removeCallbacks(watchdogTask);++playGeneration;cancelTimeout();if(video!=null)video.setPlayer(null);ExoPlayer previous=engine;engine=null;if(previous!=null)previous.release();}
  int recoveryAttempts=0,reconnections=0,sourceSwitches=0,recoveryHeight=0;
- long lastPosition=-1,lastProgress=0;
+ long lastPosition=-1,lastProgress=0,stableSince=0,bufferSince=0,bufferWindow=0; int bufferEvents=0; long bufferMillis=0; boolean playedOnce=false;
  final Map<String,Long> cooldowns=new HashMap<>();
  final Map<String,Integer> reliability=new HashMap<>();
  Runnable reconnectTask,watchdogTask;
@@ -330,7 +330,7 @@ public class MainActivity extends Activity {
   if(!playing||destroyed||healthPaused||current==null)return;
   if(stability("reconnect")&&!permanent&&recoveryAttempts<3){
    recoveryAttempts++;reconnections++;
-   if(stability("adaptive"))recoveryHeight=recoveryAttempts==1?720:480;
+   if(stability("adaptive"))recoveryHeight=recoveryHeight==0&&recoveryAttempts==1?720:480;
    scheduleReconnect(reason,1000L*(1L<<recoveryAttempts));return;
   }
   if(attempt>=0&&attempt<current.urls.size()){String url=current.urls.get(attempt);cooldowns.put(url,System.currentTimeMillis()+300000L);reliability.put(url,reliability.getOrDefault(url,0)-2);}
@@ -344,28 +344,28 @@ public class MainActivity extends Activity {
   releaseEngine();playerStatus.setText(reason+" • Use Next source to retry");updatePlayerButtons();
  }
  void scheduleReconnect(String reason,long delay){releaseEngine();final int gen=playGeneration;playerStatus.setText(reason+" • Reconnecting in "+delay/1000+"s");reconnectTask=()->{if(playing&&!destroyed&&!healthPaused&&gen==playGeneration)tryStream();};handler.postDelayed(reconnectTask,delay);}
- void watch(final ExoPlayer target,final int gen){lastPosition=-1;lastProgress=android.os.SystemClock.elapsedRealtime();watchdogTask=new Runnable(){public void run(){if(!playing||destroyed||engine!=target||gen!=playGeneration)return;long now=android.os.SystemClock.elapsedRealtime(),pos=target.getCurrentPosition();if(!target.getPlayWhenReady()||pos!=lastPosition){lastProgress=now;lastPosition=pos;}else if(stability("watchdog")&&now-lastProgress>45000){recover("Playback stalled",false);return;}if(target.isPlaying()&&now-lastProgress<5000&&recoveryAttempts>0&&target.getTotalBufferedDuration()>15000){recoveryAttempts=0;recoveryHeight=0;applyQuality();}handler.postDelayed(this,5000);}};handler.postDelayed(watchdogTask,5000);}
+ void watch(final ExoPlayer target,final int gen){playedOnce=false;stableSince=0;bufferSince=0;bufferWindow=0;bufferEvents=0;bufferMillis=0;lastPosition=-1;lastProgress=android.os.SystemClock.elapsedRealtime();watchdogTask=new Runnable(){public void run(){if(!playing||destroyed||engine!=target||gen!=playGeneration)return;long now=android.os.SystemClock.elapsedRealtime(),pos=target.getCurrentPosition();if(!target.getPlayWhenReady()||pos!=lastPosition){lastProgress=now;lastPosition=pos;}else if(stability("watchdog")&&now-lastProgress>45000){recover("Playback stalled",false);return;}if(target.isPlaying()){if(stableSince==0)stableSince=now;if(now-stableSince>=120000){recoveryAttempts=0;bufferEvents=0;bufferMillis=0;bufferWindow=now;}}else stableSince=0;if(stability("adaptive")&&playedOnce&&target.getPlayWhenReady()&&target.getPlaybackState()==Player.STATE_BUFFERING&&bufferSince>0&&(now-bufferSince>=12000||bufferEvents>=3&&bufferMillis+now-bufferSince>=8000)){if(recoveryHeight==0){recoveryHeight=720;applyQuality();bufferSince=now;bufferEvents=0;bufferMillis=0;}else if(recoveryHeight>480){recoveryHeight=480;applyQuality();bufferSince=now;bufferEvents=0;bufferMillis=0;}else{recover("Repeated buffering",false);return;}}handler.postDelayed(this,2000);}};handler.postDelayed(watchdogTask,2000);}
  void tryStream(){
   if(!playing||destroyed||video==null||current==null||current.urls.isEmpty())return;
   releaseEngine();if(attempt<0)attempt=0;final int gen=playGeneration;String url=current.urls.get(attempt);playerStatus.setText("Connecting • Source "+(attempt+1)+"/"+current.urls.size());
   try{
    DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent("ToadTV/"+appVersion()).setConnectTimeoutMs(12000).setReadTimeoutMs(18000);
    DefaultMediaSourceFactory mediaSources=new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this,http));
-   final ExoPlayer target=new ExoPlayer.Builder(this).setMediaSourceFactory(mediaSources).setLoadControl(stability("buffer")?new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(30000,60000,2500,5000).build():new androidx.media3.exoplayer.DefaultLoadControl.Builder().build()).build();engine=target;video.setPlayer(target);
+   final ExoPlayer target=new ExoPlayer.Builder(this).setMediaSourceFactory(mediaSources).setLoadControl(stability("buffer")?new androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(30000,60000,4000,8000).setPrioritizeTimeOverSizeThresholds(true).setTargetBufferBytes(48*1024*1024).build():new androidx.media3.exoplayer.DefaultLoadControl.Builder().build()).build();engine=target;video.setPlayer(target);
    target.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);target.setHandleAudioBecomingNoisy(true);
    qualityHeight=prefs.getInt("qualityHeight",0);applyQuality();applyCaptions();target.setVolume(muted?0f:1f);updatePlayerButtons();
    target.addListener(new Player.Listener(){
     boolean active(){return playing&&gen==playGeneration&&engine==target&&!destroyed;}
     void render(){if(!active())return;VideoSize size=target.getVideoSize();String dimensions=size.width>0?" • "+size.width+"×"+size.height:"";String state=target.getPlaybackState()==Player.STATE_BUFFERING?"Buffering":target.isPlaying()?"Playing":target.getPlaybackState()==Player.STATE_READY?"Paused":"Connecting";playerStatus.setText(state+dimensions+" • Source "+(attempt+1)+"/"+current.urls.size());updatePlayerButtons();}
-    @Override public void onPlaybackStateChanged(int state){if(!active())return;if(state==Player.STATE_ENDED){handler.post(()->{if(active()){if(target.getDuration()==androidx.media3.common.C.TIME_UNSET)playbackFailed(url);recover("Stream ended",false);}});return;}if(state==Player.STATE_READY)cancelTimeout();else if(state==Player.STATE_BUFFERING&&target.getPlayWhenReady())armTimeout(gen,target);render();}
-    @Override public void onIsPlayingChanged(boolean value){if(active()&&value){recordPlaybackGeo(url,GeoAvailability.State.AVAILABLE);reliability.put(url,Math.min(20,reliability.getOrDefault(url,0)+1));cooldowns.remove(url);}render();}
+    @Override public void onPlaybackStateChanged(int state){if(!active())return;if(state==Player.STATE_ENDED){handler.post(()->{if(active()){if(target.getDuration()==androidx.media3.common.C.TIME_UNSET)playbackFailed(url);recover("Stream ended",false);}});return;}long now=android.os.SystemClock.elapsedRealtime();if(state==Player.STATE_READY){cancelTimeout();if(bufferSince>0){bufferMillis+=now-bufferSince;bufferSince=0;}}else if(state==Player.STATE_BUFFERING&&target.getPlayWhenReady()){if(playedOnce&&bufferSince==0){if(now-bufferWindow>60000){bufferWindow=now;bufferEvents=0;bufferMillis=0;}bufferEvents++;bufferSince=now;}armTimeout(gen,target);}render();}
+    @Override public void onIsPlayingChanged(boolean value){if(active()&&value){playedOnce=true;recordPlaybackGeo(url,GeoAvailability.State.AVAILABLE);reliability.put(url,Math.min(20,reliability.getOrDefault(url,0)+1));cooldowns.remove(url);}render();}
     @Override public void onPlayWhenReadyChanged(boolean ready,int reason){if(!active())return;if(!ready)cancelTimeout();else if(target.getPlaybackState()==Player.STATE_BUFFERING)armTimeout(gen,target);render();}
     @Override public void onVideoSizeChanged(VideoSize size){render();}
     @Override public void onPlayerError(PlaybackException error){handler.post(()->{if(active()){
  boolean classified=false;Throwable cause=error;while(cause!=null){if(cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException){androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException response=(androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)cause;String body=response.responseBody==null?"":new String(response.responseBody,StandardCharsets.UTF_8);if(GeoAvailability.regionalDenial(response.responseCode,body))recordPlaybackGeo(url,GeoAvailability.State.RESTRICTED);else if(GeoAvailability.definitiveHttpFailure(response.responseCode))recordPlaybackGeo(url,GeoAvailability.State.OFFLINE);classified=true;break;}cause=cause.getCause();}
  if(!classified&&error.errorCode>=2000&&error.errorCode<4000)playbackFailed(url);if(error.errorCode==PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW&&stability("live")){target.seekToDefaultPosition();target.prepare();return;}recover("Playback error: "+error.getErrorCodeName(),classified);}});}
    });
-   target.setMediaItem(MediaItem.fromUri(Uri.parse(url)));target.prepare();target.play();armTimeout(gen,target);watch(target,gen);
+   target.setMediaItem(new MediaItem.Builder().setUri(Uri.parse(url)).setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20000).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()).build());target.prepare();target.play();armTimeout(gen,target);watch(target,gen);
   }catch(Exception e){handler.post(()->{if(playing&&gen==playGeneration)recover("Cannot open stream",false);});}
  }
  void nextSource(String reason){if(!playing)return;releaseEngine();if(attempt+1<current.urls.size()){attempt++;tryStream();}else{playerStatus.setText(reason+" • No more sources. Use Next source to retry.");attempt=-1;updatePlayerButtons();if(fullscreen)setFullscreen(false);}}
