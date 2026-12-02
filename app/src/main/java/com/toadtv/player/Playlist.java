@@ -9,6 +9,7 @@ public final class Playlist {
  public static final class Channel {
   public String name,id,group,logo,category; public boolean geoTagged; public String country; public String city="",state=""; public final ArrayList<String> urls=new ArrayList<>(); public final ArrayList<String> logoUrls=new ArrayList<>();
   Channel(String n,String i,String g,String l,String explicitCountry,String sourceCountry){name=n;id=i;group=g;logo=l;if(valid(l))logoUrls.add(l);country=country(i,explicitCountry,sourceCountry);category=classify(g,n,i,explicitCountry,sourceCountry);geoTagged=GeoAvailability.tagged(n);}
+  Channel(String n,String i,String g,String l,String storedCountry,String storedCategory,String storedCity,String storedState,boolean storedGeo){name=n;id=i;group=g;logo=l;country=storedCountry;category=storedCategory;city=storedCity;state=storedState;geoTagged=storedGeo;}
   public String key(){return id.isEmpty()?name.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.toLowerCase(Locale.ROOT);}
  }
   private static final String ABC_LOCAL="ABC Local Networks";
