@@ -308,13 +308,13 @@ public class MainActivity extends Activity {
   if(!clear&&!usableLibrary(library))return;
   originalCategories.clear();originalAccepted=library.get(0);originalRejected=library.get(1);channels=originalAccepted;rejected=originalRejected;
   try{applyCategoryOverrides();}catch(RuntimeException e){android.util.Log.e("ToadTV","Category overrides failed",e);channels=originalAccepted;rejected=originalRejected;originalCategories.clear();}
-  loading=false;refreshGeoUi();
+  loading=false;if("Filtered".equals(category)&&!browsingCategories&&!onlyFav&&!globalSearch)filter();else refreshGeoUi();
  }
  void refresh(boolean force){
   if(refreshRunning){if(force){refreshQueued=true;Toast.makeText(this,"Refresh queued",0).show();}return;}
   refreshRunning=true;loading=channels.isEmpty()&&rejected.isEmpty();logoFailed.clear();if(loading)updateStatus("Loading saved channels…");
   Set<String> en=enabled();ArrayList<String> urls=new ArrayList<>();for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i))urls.add(SOURCES[i]);for(String url:customUrls())if(!urls.contains(url))urls.add(url);
-  final String signature=librarySignature(urls),attemptKey="libraryAttempt."+signature;
+  final String signature=librarySignature(urls),attemptKey="libraryAttempt."+signature,coverageKey="libraryCoverage."+signature;
   new Thread(()->{
    ArrayList<String> errs=new ArrayList<>();boolean published=false;List<List<Playlist.Channel>> result=null;
    try{
@@ -324,9 +324,9 @@ public class MainActivity extends Activity {
       final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed)publishLibrary(ready,false);});published=true;
      }else{
       // One-time migration from the previous raw M3U cache without waiting for the network.
-      ArrayList<Playlist.Channel> raw=new ArrayList<>();long oldest=System.currentTimeMillis();boolean allFresh=!urls.isEmpty();
-      for(String url:urls){File f=playlistFile(url);if(!f.exists()){allFresh=false;continue;}try{List<Playlist.Channel> rows=Playlist.parse(read(f),playlistCountry(url));if(rows.isEmpty()){allFresh=false;continue;}raw.addAll(rows);oldest=Math.min(oldest,f.lastModified());if(System.currentTimeMillis()-f.lastModified()>=LIBRARY_TTL)allFresh=false;}catch(Exception e){allFresh=false;}}
-      if(!raw.isEmpty()){cached=processLibrary(raw,false);if(usableLibrary(cached)){boolean saved=saveLibrary(signature,cached);if(saved&&allFresh)prefs.edit().putLong(attemptKey,oldest).apply();final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed)publishLibrary(ready,false);});published=true;}}
+      ArrayList<Playlist.Channel> raw=new ArrayList<>();Set<String> cachedCoverage=new HashSet<>();long oldest=System.currentTimeMillis();boolean allFresh=!urls.isEmpty();
+      for(String url:urls){File f=playlistFile(url);if(!f.exists()){allFresh=false;continue;}try{List<Playlist.Channel> rows=Playlist.parse(read(f),playlistCountry(url));if(rows.isEmpty()){allFresh=false;continue;}raw.addAll(rows);cachedCoverage.add(url);oldest=Math.min(oldest,f.lastModified());if(System.currentTimeMillis()-f.lastModified()>=LIBRARY_TTL)allFresh=false;}catch(Exception e){allFresh=false;}}
+      if(!raw.isEmpty()){cached=processLibrary(raw,false);if(usableLibrary(cached)){boolean saved=saveLibrary(signature,cached);if(saved){SharedPreferences.Editor edit=prefs.edit().putStringSet(coverageKey,cachedCoverage);if(allFresh)edit.putLong(attemptKey,oldest);edit.apply();}final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed)publishLibrary(ready,false);});published=true;}}
      }
      long last=prefs.getLong(attemptKey,0L),now=System.currentTimeMillis();
      if(published&&last>0&&now>=last&&now-last<LIBRARY_TTL)return;
@@ -334,7 +334,7 @@ public class MainActivity extends Activity {
     // Do not retry broken sources on every launch. Manual refresh always bypasses the interval.
     prefs.edit().putLong(attemptKey,System.currentTimeMillis()).apply();
     if(urls.isEmpty()){result=Arrays.asList(new ArrayList<Playlist.Channel>(),new ArrayList<Playlist.Channel>());saveLibrary(signature,result);return;}
-    ArrayList<Playlist.Channel> all=new ArrayList<>();
+    ArrayList<Playlist.Channel> all=new ArrayList<>();Set<String> coverage=new HashSet<>();
     ExecutorService downloads=Executors.newFixedThreadPool(Math.max(1,Math.min(10,urls.size())));
     ArrayList<Future<List<Playlist.Channel>>> jobs=new ArrayList<>();final long deadline=android.os.SystemClock.elapsedRealtime()+25000L;
     try{
@@ -344,12 +344,13 @@ public class MainActivity extends Activity {
       try{String data=Playlist.download(url,25000000);List<Playlist.Channel> parsed=Playlist.parse(data,country);if(parsed.isEmpty())throw new IOException("Empty playlist");try{write(f,data);}catch(Exception ignored){}return parsed;}
       catch(Exception e){synchronized(errs){errs.add(Playlist.redact(url));}if(f.exists())return Playlist.parse(read(f),country);return Collections.emptyList();}
      }));
-     for(int i=0;i<jobs.size();i++){try{all.addAll(jobs.get(i).get(Math.max(0,deadline-android.os.SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS));}catch(Exception e){jobs.get(i).cancel(true);String url=urls.get(i);synchronized(errs){errs.add(Playlist.redact(url));}File f=playlistFile(url);try{if(f.exists())all.addAll(Playlist.parse(read(f),playlistCountry(url)));}catch(Exception ignored){}}}
+     for(int i=0;i<jobs.size();i++){String url=urls.get(i);List<Playlist.Channel> rows=Collections.emptyList();try{rows=jobs.get(i).get(Math.max(0,deadline-android.os.SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);}catch(Exception e){jobs.get(i).cancel(true);synchronized(errs){errs.add(Playlist.redact(url));}File f=playlistFile(url);try{if(f.exists())rows=Playlist.parse(read(f),playlistCountry(url));}catch(Exception ignored){}}if(!rows.isEmpty()){coverage.add(url);all.addAll(rows);}}
     }finally{downloads.shutdownNow();}
     result=processLibrary(all,true);
     // Preserve a usable snapshot when some sources fail rather than replacing it with an incomplete library.
-    boolean partial; synchronized(errs){partial=!errs.isEmpty();}
-    if(partial&&(published||usableLibrary(readLibrary(signature)))){result=null;}else if(usableLibrary(result)){saveLibrary(signature,result);}
+    Set<String> previousCoverage=new HashSet<>(prefs.getStringSet(coverageKey,Collections.emptySet()));
+    if(!coverage.containsAll(previousCoverage)){if(published)result=null;else{List<List<Playlist.Channel>> prior=readLibrary(signature);if(usableLibrary(prior))result=prior;else if(usableLibrary(result)&&saveLibrary(signature,result))prefs.edit().putStringSet(coverageKey,coverage).apply();}}
+    else if(usableLibrary(result)&&saveLibrary(signature,result))prefs.edit().putStringSet(coverageKey,coverage).apply();
    }catch(Exception e){android.util.Log.e("ToadTV","Library refresh failed",e);synchronized(errs){errs.add("Library refresh failed");}}
    finally{
     final List<List<Playlist.Channel>> ready=result;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}
