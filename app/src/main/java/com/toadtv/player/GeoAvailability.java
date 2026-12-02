@@ -42,7 +42,7 @@ public final class GeoAvailability {
    try(InputStream in=success?h.getInputStream():h.getErrorStream()){
     if(in==null)return definitiveHttpFailure(code)?State.OFFLINE:State.UNKNOWN;
     ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[2048];int n;
-    while(out.size()<32768&&!Thread.currentThread().isInterrupted()&&System.nanoTime()<deadline){n=in.read(buf,0,Math.min(buf.length,32768-out.size()));if(n<0)break;out.write(buf,0,n);if(success&&isBinaryMedia(out.toByteArray()))return State.AVAILABLE;if(success&&(type.startsWith("video/")||type.startsWith("audio/"))&&!type.contains("mpegurl")&&out.size()>=4096){byte[] b=out.toByteArray();String prefix=new String(b,0,Math.min(b.length,80),StandardCharsets.UTF_8).trim();if(!prefix.startsWith("<")&&!prefix.startsWith("{")&&!prefix.startsWith("#"))return State.AVAILABLE;}}
+    while(out.size()<32768&&!Thread.currentThread().isInterrupted()&&System.nanoTime()<deadline){n=in.read(buf,0,Math.min(buf.length,32768-out.size()));if(n<0)break;out.write(buf,0,n);if(success&&out.size()>=8&&out.size()-n<377&&isBinaryMedia(out.toByteArray()))return State.AVAILABLE;if(success&&(type.startsWith("video/")||type.startsWith("audio/"))&&!type.contains("mpegurl")&&out.size()>=4096){byte[] b=out.toByteArray();String prefix=new String(b,0,Math.min(b.length,80),StandardCharsets.UTF_8).trim();if(!prefix.startsWith("<")&&!prefix.startsWith("{")&&!prefix.startsWith("#"))return State.AVAILABLE;}}
     if(System.nanoTime()>=deadline)return State.UNKNOWN;
     byte[] bytes=out.toByteArray();String body=new String(bytes,StandardCharsets.UTF_8).trim();
     if(regionalDenial(code,body))return State.RESTRICTED;
