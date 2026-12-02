@@ -207,11 +207,13 @@ public class MainActivity extends Activity {
  final Map<Playlist.Channel,String> originalCategories=new java.util.IdentityHashMap<>();
  String overrideKey(Playlist.Channel c){return "channel.category."+c.key();}
  void applyCategoryOverrides(){
-  Set<Playlist.Channel> live=Collections.newSetFromMap(new java.util.IdentityHashMap<Playlist.Channel,Boolean>());live.addAll(originalAccepted);live.addAll(originalRejected);originalCategories.keySet().retainAll(live);
   ArrayList<Playlist.Channel> accepted=new ArrayList<>(),excluded=new ArrayList<>();
+  Map<String,?> saved=prefs.getAll();
   for(int pass=0;pass<2;pass++){for(Playlist.Channel c:pass==0?originalAccepted:originalRejected){
+   if(c==null)continue;
    String original=originalCategories.get(c);if(original==null){original=c.category;originalCategories.put(c,original);}
-   c.category=original;String dest=prefs.getString(overrideKey(c),"");
+   c.category=original;
+   Object value=saved.get(overrideKey(c));String dest=value instanceof String?(String)value:"";
    if(Playlist.ADULTS.equals(original)||Playlist.ADULTS.equals(dest)||!Arrays.asList(Playlist.CATEGORIES).contains(dest))dest="";
    if(!dest.isEmpty()&&!"Filtered".equals(dest))c.category=dest;
    if("Filtered".equals(dest)||dest.isEmpty()&&pass==1)excluded.add(c);else accepted.add(c);
@@ -289,7 +291,7 @@ public class MainActivity extends Activity {
  }));
  for(int i=0;i<jobs.size();i++){try{all.addAll(jobs.get(i).get(Math.max(0,deadline-android.os.SystemClock.elapsedRealtime()),java.util.concurrent.TimeUnit.MILLISECONDS));}catch(Exception e){jobs.get(i).cancel(true);synchronized(errs){errs.add(Playlist.redact(urls.get(i)));}String url=urls.get(i);File f=new File(getCacheDir(),"m3u-"+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)));try{if(f.exists())all.addAll(Playlist.parse(read(f),(url.equals(SOURCES[1])||url.equals(SOURCES[6]))?"US":""));}catch(Exception ignored){}}final int done=i+1;runOnUiThread(()->{if(!destroyed&&loading)updateStatus("Refreshing public playlists… "+done+"/"+urls.size());});}
  }finally{downloads.shutdownNow();}
- applyAdultMetadata(all);List<Playlist.Channel> excluded=new ArrayList<>();for(Playlist.Channel c:all)if(!Playlist.realUsChannel(c)&&!Playlist.ADULTS.equals(c.category))excluded.add(c);all.removeIf(c->!Playlist.realUsChannel(c));List<Playlist.Channel> merged=Playlist.merge(all);runOnUiThread(()->{if(destroyed)return;loading=false;if(!merged.isEmpty()||channels.isEmpty()){originalCategories.clear();originalAccepted=merged;originalRejected=Playlist.merge(excluded);applyCategoryOverrides();}failures=new ArrayList<>(errs);filter();handler.postDelayed(()->{if(!destroyed&&!loading)scanGeoChannels(false);},1000);if(channels.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");else if(playing)latestStatus=channels.size()+" channels";loadGuide();});}).start();}
+ applyAdultMetadata(all);List<Playlist.Channel> excluded=new ArrayList<>();for(Playlist.Channel c:all)if(!Playlist.realUsChannel(c)&&!Playlist.ADULTS.equals(c.category))excluded.add(c);all.removeIf(c->!Playlist.realUsChannel(c));List<Playlist.Channel> merged=Playlist.merge(all);List<Playlist.Channel> mergedExcluded=Playlist.merge(excluded);runOnUiThread(()->{if(destroyed)return;loading=false;if(!merged.isEmpty()||channels.isEmpty()){originalCategories.clear();originalAccepted=merged;originalRejected=mergedExcluded;channels=merged;rejected=mergedExcluded;try{applyCategoryOverrides();}catch(RuntimeException e){android.util.Log.e("ToadTV","Category overrides failed",e);channels=merged;rejected=mergedExcluded;originalCategories.clear();}}failures=new ArrayList<>(errs);filter();handler.postDelayed(()->{if(!destroyed&&!loading)scanGeoChannels(false);},1000);if(channels.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");else if(playing)latestStatus=channels.size()+" channels";loadGuide();});}).start();}
  static final String DEFAULT_GUIDE="https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz";
  String guideStatus="Not loaded"; TextView playerGuide;
  String guideFor(Playlist.Channel c){String v=guide.get(Guide.key(c.id.split("@",2)[0]));if(v==null)v=guide.get(Guide.key(GeoAvailability.clean(c.name).replaceAll("(?i)\\b(?:ABC|CBS|FOX|NBC)\\s+","").replaceAll("\\([^)]*\\)","").trim()));if(v==null)v=guide.get(Guide.key(c.name));return v;}
