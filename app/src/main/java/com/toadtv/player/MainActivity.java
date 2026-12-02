@@ -66,7 +66,7 @@ public class MainActivity extends Activity {
  }
  void setupSearch(EditText field){field.setSingleLine(true);field.setTextColor(FG);field.setHintTextColor(MUTED);field.setTextSize(16);field.setPadding(dp(14),dp(8),dp(14),dp(8));field.setBackground(interactive(CARD,false));field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);}
  void home(){
-  lastCategoryBack=0;listScrolling=false;scrollingScanPause=false;adultsUnlocked=false;playing=false;browsingCategories=true;onlyFav=false;globalSearch=false;query="";selected=0;selectedChannelKey=null;list=null;search=null;shown=Collections.emptyList();emptyMessage=null;rowDetails.clear();
+  cancelCategoryBack();listScrolling=false;scrollingScanPause=false;adultsUnlocked=false;playing=false;browsingCategories=true;onlyFav=false;globalSearch=false;query="";selected=0;selectedChannelKey=null;list=null;search=null;shown=Collections.emptyList();emptyMessage=null;rowDetails.clear();
   root=column();setContentView(root);nav("Home");root.addView(heading("Browse by category",24));status=secondary(latestStatus.isEmpty()?"Loading channel library…":latestStatus,13);root.addView(status);
   categoryGrid=new GridView(this);categoryGrid.setNumColumns(categoryColumns());categoryGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);categoryGrid.setHorizontalSpacing(dp(9));categoryGrid.setVerticalSpacing(dp(9));categoryGrid.setPadding(dp(3),dp(5),dp(3),dp(5));categoryGrid.setClipToPadding(false);categoryGrid.setSelector(new android.graphics.drawable.ColorDrawable(0));
   categoryAdapter=new CategoryAdapter();categoryGrid.setAdapter(categoryAdapter);root.addView(categoryGrid,new LinearLayout.LayoutParams(-1,0,1));
@@ -98,7 +98,7 @@ public class MainActivity extends Activity {
   if(!Playlist.ADULTS.equals(name))adultsUnlocked=false;if(Playlist.ADULTS.equals(name)&&!adultsUnlocked){adultPin(()->openChannels(name,favoritesOnly,searchAll));return;}if(name!=null)category=name;browsingCategories=false;onlyFav=favoritesOnly;globalSearch=searchAll;query="";selected=0;selectedChannelKey=null;channelScreen();
  }
  void channelScreen(){
-  lastCategoryBack=0;listScrolling=false;scrollingScanPause=false;playing=false;browsingCategories=false;categoryGrid=null;categoryAdapter=null;list=null;root=column();setContentView(root);nav(onlyFav?"Favorites":globalSearch?"Search":"Home");
+  cancelCategoryBack();listScrolling=false;scrollingScanPause=false;playing=false;browsingCategories=false;categoryGrid=null;categoryAdapter=null;list=null;root=column();setContentView(root);nav(onlyFav?"Favorites":globalSearch?"Search":"Home");
   root.addView(heading(onlyFav?"Favorites":globalSearch?"Search all channels":categoryTitle(category),24));status=secondary(latestStatus,13);root.addView(status);
   search=new EditText(this);setupSearch(search);search.setId(View.generateViewId());search.setFocusable(true);search.setFocusableInTouchMode(true);search.setHint(globalSearch?"Search all channels":"Search "+(onlyFav?"favorites":categoryTitle(category)));search.setText(query);
   search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){query=s.toString();selected=0;selectedChannelKey=null;filter();}public void afterTextChanged(Editable e){}});root.addView(search);
@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
   list=new ListView(this);list.setId(View.generateViewId());list.setFocusable(true);list.setFocusableInTouchMode(true);list.setItemsCanFocus(false);list.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);list.setNextFocusUpId(search.getId());search.setNextFocusDownId(list.getId());list.setOnKeyListener((v,key,event)->{if(key==KeyEvent.KEYCODE_DPAD_UP&&event.getAction()==KeyEvent.ACTION_DOWN&&list.getSelectedItemPosition()<=0){search.requestFocus();return true;}return false;});list.setDivider(null);list.setDividerHeight(0);list.setPadding(0,dp(4),0,dp(4));list.setDrawSelectorOnTop(true);list.setSelector(channelSelectionDrawable());list.setOnFocusChangeListener((v,focused)->{if(focused&&v==list&&list.getCount()>0&&list.getSelectedItemPosition()<0)list.setSelection(Math.min(Math.max(0,selected),list.getCount()-1));});root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
   list.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int state){if(v!=list)return;listScrolling=state!=AbsListView.OnScrollListener.SCROLL_STATE_IDLE;if(!listScrolling)noteListInput();else{scrollingScanPause=true;handler.removeCallbacks(resumeScanAfterScroll);}}public void onScroll(AbsListView v,int first,int count,int total){}});list.setOnItemClickListener((p,v,pos,id)->{if(p!=list||!(p.getAdapter() instanceof ChannelAdapter))return;ChannelAdapter adapter=(ChannelAdapter)p.getAdapter();if(pos<0||pos>=adapter.getCount())return;Playlist.Channel picked=adapter.getItem(pos);selected=pos;selectedChannelKey=picked.key();start(picked);});
   list.setOnItemLongClickListener((p,v,pos,id)->{if(p!=list||!(p.getAdapter() instanceof ChannelAdapter))return false;ChannelAdapter adapter=(ChannelAdapter)p.getAdapter();if(pos<0||pos>=adapter.getCount())return false;channelActions(adapter.getItem(pos),pos);return true;});
-  root.addView(secondary("Select to play  •  Hold Select for options  •  Back: search  •  Double Back: home",12));filter();
+  root.addView(secondary("Select to play  •  Hold Select for options  •  Back: home  •  Hold Back: search",12));filter();
   if(selectedChannelKey!=null){for(int i=0;i<shown.size();i++)if(selectedChannelKey.equals(shown.get(i).key())){selected=i;break;}}
   if(!shown.isEmpty())list.setSelection(Math.min(selected,shown.size()-1));
   if((globalSearch&&query.trim().isEmpty())||"Filtered".equals(category)||shown.isEmpty())search.requestFocus();else list.requestFocus();
@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
   else{int i=channelIndex(p.firstKey);if(i<0)i=Math.min(Math.max(0,p.first),shown.size()-1);list.setSelectionFromTop(i,p.firstTop-list.getPaddingTop());}
  }
  void refreshPreservingPosition(ChannelPosition p){List<Playlist.Channel> before=shown;filter();if(!before.equals(shown))restoreChannelPosition(p);}
- long lastListInput=0,lastCategoryBack=0;boolean listScrolling=false;volatile boolean scrollingScanPause=false;final Runnable resumeScanAfterScroll=()->{scrollingScanPause=false;if(!destroyed&&!playing&&!browsingCategories){refreshVisibleChannelRows();if(!disableChannelImages)scheduleLogoRefresh();}};
+ long lastListInput=0;boolean listScrolling=false;volatile boolean scrollingScanPause=false;final Runnable resumeScanAfterScroll=()->{scrollingScanPause=false;if(!destroyed&&!playing&&!browsingCategories){refreshVisibleChannelRows();if(!disableChannelImages)scheduleLogoRefresh();}};
  void noteListInput(){lastListInput=android.os.SystemClock.elapsedRealtime();scrollingScanPause=true;handler.removeCallbacks(resumeScanAfterScroll);handler.postDelayed(resumeScanAfterScroll,900);}
  final Runnable refreshAfterScroll=()->refreshGeoUi();
  void refreshGeoUi(){if(destroyed||playing)return;if(!browsingCategories&&list!=null&&(listScrolling||android.os.SystemClock.elapsedRealtime()-lastListInput<650)){handler.removeCallbacks(refreshAfterScroll);handler.postDelayed(refreshAfterScroll,650);return;}if(browsingCategories){filter();return;}if(list==null||"Filtered".equals(category)&&!onlyFav&&!globalSearch)return;ChannelPosition p=new ChannelPosition(list.getSelectedItemPosition(),list.hasFocus()&&list.getSelectedItemPosition()>=0);refreshPreservingPosition(p);}
@@ -669,8 +669,33 @@ public class MainActivity extends Activity {
   root.setPadding(enable?0:dp(16),enable?0:dp(10),enable?0:dp(16),enable?0:dp(10));root.setBackgroundColor(enable?0xff000000:BG);
   if(enable){applyFullscreenSystemUi();showPlayerOverlay(true);}else{handler.removeCallbacks(hideOverlay);getWindow().getDecorView().setSystemUiVisibility(previousSystemUi);showPlayerOverlay(false);fullscreenButton.requestFocus();}updatePlayerButtons();
  }
+ // Handle Back on release so a hold can be distinguished without exiting first.
+ boolean categoryBackDown=false,categoryBackHeld=false;long categoryBackDownTime=0;ListView categoryBackView;
+ static final long CATEGORY_BACK_HOLD_MS=500L;
+ boolean categoryBackActive(){return !destroyed&&!playing&&!fullscreen&&!browsingCategories&&list!=null&&search!=null&&(settingsDialog==null||!settingsDialog.isShowing());}
+ final Runnable categoryBackHold=()->{if(categoryBackDown&&categoryBackActive()&&categoryBackView==list&&hasWindowFocus()){categoryBackHeld=true;focusChannelSearch();}};
+ void cancelCategoryBack(){handler.removeCallbacks(categoryBackHold);categoryBackDown=false;categoryBackHeld=false;categoryBackDownTime=0;categoryBackView=null;}
+ void focusChannelSearch(){if(!categoryBackActive())return;search.requestFocus();android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(ime!=null&&root!=null)ime.hideSoftInputFromWindow(root.getWindowToken(),0);}
+ boolean handleCategoryBack(KeyEvent event){
+  if(event.getAction()==KeyEvent.ACTION_DOWN){
+   if(categoryBackDown)return true;
+   if(!categoryBackActive())return false;
+   if(event.getRepeatCount()!=0)return true;
+   categoryBackDown=true;categoryBackHeld=false;categoryBackDownTime=event.getDownTime();categoryBackView=list;
+   handler.postDelayed(categoryBackHold,CATEGORY_BACK_HOLD_MS);return true;
+  }
+  if(event.getAction()==KeyEvent.ACTION_UP&&categoryBackDown){
+   boolean valid=categoryBackActive()&&categoryBackView==list&&!event.isCanceled()&&hasWindowFocus();
+   boolean held=categoryBackHeld||event.getEventTime()-categoryBackDownTime>=CATEGORY_BACK_HOLD_MS;
+   boolean alreadyFocused=categoryBackHeld;cancelCategoryBack();
+   if(valid){if(held){if(!alreadyFocused)focusChannelSearch();}else home();}
+   return true;
+  }
+  return false;
+ }
  @Override public boolean dispatchKeyEvent(KeyEvent event){
   int key=event.getKeyCode();
+  if(key==KeyEvent.KEYCODE_BACK&&handleCategoryBack(event))return true;
   if(!playing&&!browsingCategories&&event.getAction()==KeyEvent.ACTION_DOWN&&(key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN||key==KeyEvent.KEYCODE_PAGE_UP||key==KeyEvent.KEYCODE_PAGE_DOWN))noteListInput();
   if(!playing&&!browsingCategories&&search!=null&&list!=null&&key==KeyEvent.KEYCODE_DPAD_UP&&event.getAction()==KeyEvent.ACTION_DOWN&&list.hasFocus()&&list.getSelectedItemPosition()<=0){search.requestFocus();return true;}
   if(playing&&key==KeyEvent.KEYCODE_MENU){if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())setFullscreen(!fullscreen);return true;}
@@ -678,7 +703,7 @@ public class MainActivity extends Activity {
   if(playing&&fullscreen&&overlayVisible&&event.getAction()==KeyEvent.ACTION_DOWN){handler.removeCallbacks(hideOverlay);handler.postDelayed(hideOverlay,5500);}
   return super.dispatchKeyEvent(event);
  }
- @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&fullscreen)applyFullscreenSystemUi();}
+ @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(!focused)cancelCategoryBack();if(focused&&fullscreen)applyFullscreenSystemUi();}
  @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);if(browsingCategories&&categoryGrid!=null)categoryGrid.setNumColumns(categoryColumns());}
  void chooseQuality(){
   String[] names={"Auto","Up to 2160p","Up to 1080p","Up to 720p","Up to 480p","Up to 360p"};int[] heights={0,2160,1080,720,480,360};
@@ -741,9 +766,9 @@ public class MainActivity extends Activity {
  void nextSource(String reason){if(!playing)return;releaseEngine();if(attempt+1<current.urls.size()){attempt++;tryStream();}else{playerStatus.setText(reason+" • No more sources. Use Next source to retry.");attempt=-1;updatePlayerButtons();if(fullscreen)setFullscreen(false);}}
  void info(){handler.removeCallbacks(hideOverlay);int i=Math.max(0,attempt);new AlertDialog.Builder(this).setTitle("Stream diagnostics").setMessage("Channel: "+displayName(current)+"\nID: "+current.id+"\nCategory: "+current.category+"\nOriginal group: "+current.group+"\nSource: "+Playlist.redact(current.urls.get(i))+"\nOrigin: "+streamOriginLabel(current,current.urls.get(i))+"\nResolution: "+streamResolutionLabel(current.urls.get(i))+"\nAvailable sources: "+current.urls.size()+"\nPlayback engine: Media3 ExoPlayer 1.8.0\nQuality cap: "+(qualityHeight==0?"Auto":qualityHeight+"p")+"\nReconnects: "+reconnections+"\nSource switches: "+sourceSwitches+"\nBuffered: "+(engine==null?0:engine.getTotalBufferedDuration()/1000)+"s\n"+playerStatus.getText()).setPositiveButton("OK",null).setOnDismissListener(d->showPlayerOverlay(false)).show();}
  void stopToHome(){healthPlaybackActive=false;handler.removeCallbacks(hideOverlay);if(fullscreen)setFullscreen(false);resumePlayback=false;playing=false;releaseEngine();video=null;playerFrame=null;playerTop=null;playerBottom=null;playButton=null;channelScreen();}
- @Override public void onBackPressed(){if(fullscreen)setFullscreen(false);else if(playing)stopToHome();else if(!browsingCategories){long now=android.os.SystemClock.elapsedRealtime();if(lastCategoryBack>0&&now-lastCategoryBack<=650){lastCategoryBack=0;home();}else{lastCategoryBack=now;if(search!=null){search.setFocusableInTouchMode(true);search.requestFocus();}android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(ime!=null&&root!=null)ime.hideSoftInputFromWindow(root.getWindowToken(),0);}}else super.onBackPressed();}
+ @Override public void onBackPressed(){cancelCategoryBack();if(fullscreen)setFullscreen(false);else if(playing)stopToHome();else if(!browsingCategories)home();else super.onBackPressed();}
  @Override protected void onStart(){super.onStart();healthPaused=false;if(!channels.isEmpty())loadGuide();updateScanKeepAwake();if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
- @Override protected void onStop(){super.onStop();healthPaused=true;updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing){resumePlayback=engine==null||engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
+ @Override protected void onStop(){cancelCategoryBack();super.onStop();healthPaused=true;updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing){resumePlayback=engine==null||engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
  @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){logos.evictAll();logoDark.clear();rowDetails.clear();}}
  @Override protected void onDestroy(){saveHealthCache();destroyed=true;updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();scanResults.clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
