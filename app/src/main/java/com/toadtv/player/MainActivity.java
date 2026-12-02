@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
   emptyMessage=secondary("",16);emptyMessage.setGravity(Gravity.CENTER);emptyMessage.setPadding(dp(16),dp(24),dp(16),dp(24));root.addView(emptyMessage);
   list=new ListView(this);list.setId(View.generateViewId());list.setFocusable(true);list.setNextFocusUpId(search.getId());search.setNextFocusDownId(list.getId());list.setOnKeyListener((v,key,event)->{if(key==KeyEvent.KEYCODE_DPAD_UP&&event.getAction()==KeyEvent.ACTION_DOWN&&list.getSelectedItemPosition()<=0){search.requestFocus();return true;}return false;});list.setDivider(null);list.setDividerHeight(0);list.setPadding(0,dp(4),0,dp(4));list.setSelector(new android.graphics.drawable.ColorDrawable(0));root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
   list.setOnItemClickListener((p,v,pos,id)->{if(pos>=shown.size())return;selected=pos;selectedChannelKey=shown.get(pos).key();start(shown.get(pos));});
-  list.setOnItemLongClickListener((p,v,pos,id)->{if(pos<0||pos>=shown.size())return false;channelActions(shown.get(pos));return true;});
+  list.setOnItemLongClickListener((p,v,pos,id)->{if(pos<0||pos>=shown.size())return false;channelActions(shown.get(pos),pos);return true;});
   root.addView(secondary("Select to play  •  Hold Select for options  •  Back to home",12));filter();
   if(selectedChannelKey!=null){for(int i=0;i<shown.size();i++)if(selectedChannelKey.equals(shown.get(i).key())){selected=i;break;}}
   if(!shown.isEmpty())list.setSelection(Math.min(selected,shown.size()-1));
@@ -116,7 +116,21 @@ public class MainActivity extends Activity {
  boolean hidden(Playlist.Channel c){return !categoryEnabled(c.category)||(Playlist.ADULTS.equals(c.category)&&!adultsUnlocked)||streamUnavailable(c);}
  String displayName(Playlist.Channel c){return Playlist.localName(c,GeoAvailability.aggregate(c.urls,geoStates)==GeoAvailability.State.AVAILABLE?GeoAvailability.clean(c.name):c.name);}
  int visibleChannelCount(){int count=0;for(Playlist.Channel c:channels)if(!hidden(c))count++;return count;}
- void refreshGeoUi(){if(destroyed||playing)return;if(browsingCategories){filter();return;}if(list==null||"Filtered".equals(category)&&!onlyFav&&!globalSearch)return;int first=list.getFirstVisiblePosition(),top=list.getChildCount()>0?list.getChildAt(0).getTop():0,focus=list.getSelectedItemPosition();String firstKey=first>=0&&first<shown.size()?shown.get(first).key():null;String focusKey=focus>=0&&focus<shown.size()?shown.get(focus).key():null;boolean hadFocus=list.hasFocus();filter();int newFirst=-1,newFocus=-1;for(int i=0;i<shown.size();i++){String key=shown.get(i).key();if(key.equals(firstKey))newFirst=i;if(key.equals(focusKey))newFocus=i;}if(hadFocus&&newFocus>=0)list.setSelection(newFocus);else if(!shown.isEmpty())list.setSelectionFromTop(newFirst>=0?newFirst:Math.min(Math.max(0,first),shown.size()-1),top);}
+ // Preserve the row anchor, not just an index: moves and health updates can remove rows.
+ final class ChannelPosition {
+  final ListView view;final String section,searchText;final boolean fav,global,focused;final int first,firstTop,index,rowTop;final String firstKey,key,nextKey,previousKey;
+  ChannelPosition(int position,boolean focus){view=list;section=category;searchText=query;fav=onlyFav;global=globalSearch;focused=focus;first=list.getFirstVisiblePosition();firstTop=list.getChildCount()>0?list.getChildAt(0).getTop():list.getPaddingTop();index=position;View row=position>=first?list.getChildAt(position-first):null;rowTop=row==null?list.getPaddingTop():row.getTop();firstKey=keyAt(first);key=keyAt(position);nextKey=keyAt(position+1);previousKey=position>0?keyAt(position-1):null;}
+  String keyAt(int i){return i>=0&&i<shown.size()?shown.get(i).key():null;}
+  boolean valid(){return !destroyed&&!playing&&!browsingCategories&&list==view&&section.equals(category)&&searchText.equals(query)&&fav==onlyFav&&global==globalSearch;}
+ }
+ int channelIndex(String key){if(key==null)return -1;for(int i=0;i<shown.size();i++)if(key.equals(shown.get(i).key()))return i;return -1;}
+ void restoreChannelPosition(ChannelPosition p){
+  if(p==null||!p.valid()||shown.isEmpty())return;
+  if(p.focused){int i=channelIndex(p.key);if(i<0)i=channelIndex(p.nextKey);if(i<0)i=channelIndex(p.previousKey);if(i<0)i=Math.min(Math.max(0,p.index),shown.size()-1);list.requestFocus();list.setSelectionFromTop(i,p.rowTop-list.getPaddingTop());}
+  else{int i=channelIndex(p.firstKey);if(i<0)i=Math.min(Math.max(0,p.first),shown.size()-1);list.setSelectionFromTop(i,p.firstTop-list.getPaddingTop());}
+ }
+ void refreshPreservingPosition(ChannelPosition p){filter();restoreChannelPosition(p);}
+ void refreshGeoUi(){if(destroyed||playing)return;if(browsingCategories){filter();return;}if(list==null||"Filtered".equals(category)&&!onlyFav&&!globalSearch)return;ChannelPosition p=new ChannelPosition(list.getSelectedItemPosition(),list.hasFocus()&&list.getSelectedItemPosition()>=0);refreshPreservingPosition(p);}
  void scheduleGeoRefresh(){if(geoUiScheduled)return;geoUiScheduled=true;handler.postDelayed(()->{geoUiScheduled=false;refreshGeoUi();},1000);}
  String healthKey(String url){return UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)).toString();}
  long healthTtl(GeoAvailability.State state){return state==GeoAvailability.State.AVAILABLE?21600000L:3600000L;}
@@ -220,14 +234,15 @@ public class MainActivity extends Activity {
   }}
   channels=accepted;rejected=excluded;
  }
- void channelActions(Playlist.Channel c){
-  if(Playlist.ADULTS.equals(c.category)){toggleFav(c);filter();return;}
+ void channelActions(Playlist.Channel c,int position){
+  final ChannelPosition p=new ChannelPosition(position,true);
+  if(Playlist.ADULTS.equals(c.category)){toggleFav(c);refreshPreservingPosition(p);return;}
   String[] actions={favorites.contains(c.key())?"Remove favorite":"Add favorite","Move to category","Reset to original category"};
-  new AlertDialog.Builder(this).setTitle(c.name).setItems(actions,(d,i)->{if(i==0){toggleFav(c);filter();}else if(i==1)chooseChannelCategory(c);else{prefs.edit().remove(overrideKey(c)).apply();applyCategoryOverrides();filter();Toast.makeText(this,"Original category restored",0).show();}}).show();
+  new AlertDialog.Builder(this).setTitle(c.name).setItems(actions,(dialog,i)->{if(i==0){toggleFav(c);refreshPreservingPosition(p);}else if(i==1)chooseChannelCategory(c,p);else{prefs.edit().remove(overrideKey(c)).apply();applyCategoryOverrides();refreshPreservingPosition(p);Toast.makeText(this,"Original category restored",0).show();}}).show();
  }
- void chooseChannelCategory(Playlist.Channel c){
+ void chooseChannelCategory(Playlist.Channel c,ChannelPosition p){
   ArrayList<String> choices=new ArrayList<>();for(String name:Playlist.CATEGORIES)if(!Playlist.ADULTS.equals(name))choices.add(name);
-  new AlertDialog.Builder(this).setTitle("Move "+c.name+" to").setItems(choices.toArray(new String[0]),(d,i)->{String dest=choices.get(i);prefs.edit().putString(overrideKey(c),dest).apply();applyCategoryOverrides();filter();Toast.makeText(this,"Moved to "+dest,0).show();}).show();
+  new AlertDialog.Builder(this).setTitle("Move "+c.name+" to").setItems(choices.toArray(new String[0]),(dialog,i)->{String dest=choices.get(i);prefs.edit().putString(overrideKey(c),dest).apply();applyCategoryOverrides();refreshPreservingPosition(p);Toast.makeText(this,"Moved to "+dest,0).show();}).show();
  }
  void toggleFav(Playlist.Channel c){if(!favorites.add(c.key()))favorites.remove(c.key());prefs.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();Toast.makeText(this,favorites.contains(c.key())?"Added to favorites":"Removed from favorites",0).show();}
  Set<String> enabled(){return new HashSet<>(prefs.getStringSet("sources",new HashSet<>(Arrays.asList("0","1","2","5","6","7"))));}
@@ -308,7 +323,7 @@ public class MainActivity extends Activity {
   if(!clear&&!usableLibrary(library))return;
   originalCategories.clear();originalAccepted=library.get(0);originalRejected=library.get(1);channels=originalAccepted;rejected=originalRejected;
   try{applyCategoryOverrides();}catch(RuntimeException e){android.util.Log.e("ToadTV","Category overrides failed",e);channels=originalAccepted;rejected=originalRejected;originalCategories.clear();}
-  loading=false;if("Filtered".equals(category)&&!browsingCategories&&!onlyFav&&!globalSearch)filter();else refreshGeoUi();
+  loading=false;if("Filtered".equals(category)&&!browsingCategories&&!onlyFav&&!globalSearch&&list!=null){ChannelPosition p=new ChannelPosition(list.getSelectedItemPosition(),list.hasFocus()&&list.getSelectedItemPosition()>=0);refreshPreservingPosition(p);}else refreshGeoUi();
  }
  void refresh(boolean force){
   if(refreshRunning){if(force){refreshQueued=true;Toast.makeText(this,"Refresh queued",0).show();}return;}
@@ -368,7 +383,7 @@ public class MainActivity extends Activity {
  String guideFor(Playlist.Channel c){String v=guide.get(Guide.key(c.id.split("@",2)[0]));if(v==null)v=guide.get(Guide.key(GeoAvailability.clean(c.name).replaceAll("(?i)\\b(?:ABC|CBS|FOX|NBC)\\s+","").replaceAll("\\([^)]*\\)","").trim()));if(v==null)v=guide.get(Guide.key(c.name));return v;}
  void updatePlayerGuide(){if(playing&&current!=null&&playerGuide!=null){String v=guideFor(current);playerGuide.setText(v==null?"Guide: "+guideStatus:v);}}
  final Runnable guideRefresh=()->loadGuide();
- void loadGuide(){handler.removeCallbacks(guideRefresh);String url=prefs.getString("epg",DEFAULT_GUIDE);if(url.isEmpty()){prefs.edit().remove("epg").apply();loadGuide();return;}if(guideLoading)return;guideLoading=true;guideStatus="Loading";updatePlayerGuide();new Thread(()->{try{Map<String,String> entries=new HashMap<>();String[] feeds=url.equals(DEFAULT_GUIDE)||url.endsWith("/epg_ripper_US1.xml.gz")?new String[]{DEFAULT_GUIDE,DEFAULT_GUIDE.replace("US2","US_SPORTS1"),DEFAULT_GUIDE.replace("US2","US_LOCALS1")}:new String[]{url};String error="";for(String feed:feeds){try{entries.putAll(Guide.download(feed,System.currentTimeMillis()));final Map<String,String> partial=new HashMap<>(entries);runOnUiThread(()->{if(destroyed)return;guide=partial;guideStatus="Loading remaining guides ("+partial.size()+" entries)";updatePlayerGuide();filter();});}catch(Exception ex){error=ex.toString();}}if(entries.isEmpty())throw new IOException("No guide entries: "+error);runOnUiThread(()->{guideLoading=false;if(destroyed)return;guide=entries;int matched=0;for(Playlist.Channel c:channels)if(guideFor(c)!=null)matched++;guideStatus=matched+" / "+channels.size()+" matched";updatePlayerGuide();filter();handler.postDelayed(guideRefresh,900000);});}catch(Exception e){runOnUiThread(()->{guideLoading=false;if(!destroyed){guideStatus="Unavailable: "+e.getClass().getSimpleName()+" "+String.valueOf(e.getMessage());updatePlayerGuide();filter();handler.postDelayed(guideRefresh,900000);}});}}).start();}
+ void loadGuide(){handler.removeCallbacks(guideRefresh);String url=prefs.getString("epg",DEFAULT_GUIDE);if(url.isEmpty()){prefs.edit().remove("epg").apply();loadGuide();return;}if(guideLoading)return;guideLoading=true;guideStatus="Loading";updatePlayerGuide();new Thread(()->{try{Map<String,String> entries=new HashMap<>();String[] feeds=url.equals(DEFAULT_GUIDE)||url.endsWith("/epg_ripper_US1.xml.gz")?new String[]{DEFAULT_GUIDE,DEFAULT_GUIDE.replace("US2","US_SPORTS1"),DEFAULT_GUIDE.replace("US2","US_LOCALS1")}:new String[]{url};String error="";for(String feed:feeds){try{entries.putAll(Guide.download(feed,System.currentTimeMillis()));final Map<String,String> partial=new HashMap<>(entries);runOnUiThread(()->{if(destroyed)return;guide=partial;guideStatus="Loading remaining guides ("+partial.size()+" entries)";updatePlayerGuide();refreshGeoUi();});}catch(Exception ex){error=ex.toString();}}if(entries.isEmpty())throw new IOException("No guide entries: "+error);runOnUiThread(()->{guideLoading=false;if(destroyed)return;guide=entries;int matched=0;for(Playlist.Channel c:channels)if(guideFor(c)!=null)matched++;guideStatus=matched+" / "+channels.size()+" matched";updatePlayerGuide();refreshGeoUi();handler.postDelayed(guideRefresh,900000);});}catch(Exception e){runOnUiThread(()->{guideLoading=false;if(!destroyed){guideStatus="Unavailable: "+e.getClass().getSimpleName()+" "+String.valueOf(e.getMessage());updatePlayerGuide();refreshGeoUi();handler.postDelayed(guideRefresh,900000);}});}}).start();}
 
  void start(Playlist.Channel c){if(Playlist.ADULTS.equals(c.category)&&!adultsUnlocked)return;healthPlaybackActive=true;fullscreen=false;current=c;attempt=0;recoveryAttempts=0;reconnections=0;sourceSwitches=0;recoveryHeight=0;if(stability("health")){int best=Integer.MIN_VALUE;for(int i=0;i<c.urls.size();i++){String u=c.urls.get(i);int score=reliability.getOrDefault(u,0)-(cooldowns.getOrDefault(u,0L)>System.currentTimeMillis()?10000:0);if(score>best){best=score;attempt=i;}}}playing=true;resumePlayback=false;muted=false;captions=prefs.getBoolean("captions",true);qualityHeight=prefs.getInt("qualityHeight",0);playerScreen();if(prefs.getBoolean("autoFullscreen",false))setFullscreen(true);tryStream();}
  LinearLayout playerPanel(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(10),dp(6),dp(10),dp(6));panel.setBackgroundColor(0xdf0b1521);return panel;}
