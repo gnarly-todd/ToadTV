@@ -4139,6 +4139,10 @@ public final class Playlist {
   Map<Channel,String[]> locations=new IdentityHashMap<>();for(Channel c:channels)locations.put(c,channelLocation(c));
   Collections.sort(channels,(a,b)->{String[] x=locations.get(a),y=locations.get(b);int ar=STATE_ORDER.containsKey(x[0])?STATE_ORDER.get(x[0]):Integer.MAX_VALUE,br=STATE_ORDER.containsKey(y[0])?STATE_ORDER.get(y[0]):Integer.MAX_VALUE;int cmp=Integer.compare(ar,br);if(cmp!=0)return cmp;if(ar!=Integer.MAX_VALUE){if(x[1].isEmpty()!=y[1].isEmpty())return x[1].isEmpty()?1:-1;cmp=x[1].compareToIgnoreCase(y[1]);if(cmp!=0)return cmp;}cmp=channelName(a).compareToIgnoreCase(channelName(b));return cmp!=0?cmp:a.key().compareToIgnoreCase(b.key());});
  }
+ public static void sortChannels(List<Channel> channels,String category){
+  if(localCategory(category)){sortLocalChannels(channels);return;}
+  Collections.sort(channels,(a,b)->{int cmp=channelName(a).compareToIgnoreCase(channelName(b));return cmp!=0?cmp:a.key().compareToIgnoreCase(b.key());});
+ }
  public static String channelName(Channel c){return c.customName.isEmpty()?c.name:c.customName;}
  public static String localName(Channel c,String name){
   if(!c.customName.isEmpty())name=c.customName;
