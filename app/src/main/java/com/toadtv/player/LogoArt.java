@@ -40,6 +40,7 @@ final class LogoArt extends Drawable {
    case 14:tv(c);stroke(tone,3);c.drawLine(32,13,20,3,p);c.drawLine(32,13,44,3,p);break;
    case 15:stroke(tone,3);c.drawCircle(32,32,25,p);c.drawOval(20,7,44,57,p);c.drawLine(7,32,57,32,p);c.drawArc(8,12,56,34,0,180,false,p);c.drawArc(8,30,56,52,180,180,false,p);break;
    case 16:stroke(tone,5);c.drawArc(19,6,45,43,180,180,false,p);fill(tone);c.drawRoundRect(10,27,54,58,6,6,p);fill(0xff542b36);c.drawCircle(32,39,4,p);c.drawRect(30,39,34,49,p);break;
+   case 18:tv(c);label(c,"4K",22,30,tone);break;
    default:tv(c);fill(tone);path(c,26,20,43,31,26,42);
   }c.restore();}
  @Override public void setAlpha(int a){p.setAlpha(a);invalidateSelf();}
