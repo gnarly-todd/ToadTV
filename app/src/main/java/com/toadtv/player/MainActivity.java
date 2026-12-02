@@ -599,6 +599,27 @@ public class MainActivity extends Activity {
   dialog.setOnDismissListener(d->showPlayerOverlay(false));dialog.show();Window w=dialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}options.requestFocus();options.setSelection(Math.max(0,Math.min(original,channel.urls.size()-1)));
  }
 
+ void showPlayerOverlay(boolean focus){if(!playing||playerTop==null)return;overlayVisible=true;playerTop.setVisibility(View.VISIBLE);playerBottom.setVisibility(View.VISIBLE);handler.removeCallbacks(hideOverlay);if(focus&&playButton!=null)playButton.requestFocus();if(fullscreen)handler.postDelayed(hideOverlay,5500);}
+ void hidePlayerOverlay(){if(!playing||!fullscreen||playerTop==null)return;if(video!=null)video.requestFocus();overlayVisible=false;playerTop.setVisibility(View.GONE);playerBottom.setVisibility(View.GONE);}
+ void applyFullscreenSystemUi(){
+  if(fullscreen)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+ }
+ void setFullscreen(boolean enable){
+  if(!playing||video==null||fullscreen==enable)return;
+  if(enable)previousSystemUi=getWindow().getDecorView().getSystemUiVisibility();fullscreen=enable;
+  root.setPadding(enable?0:dp(16),enable?0:dp(10),enable?0:dp(16),enable?0:dp(10));root.setBackgroundColor(enable?0xff000000:BG);
+  if(enable){applyFullscreenSystemUi();showPlayerOverlay(true);}else{handler.removeCallbacks(hideOverlay);getWindow().getDecorView().setSystemUiVisibility(previousSystemUi);showPlayerOverlay(false);fullscreenButton.requestFocus();}updatePlayerButtons();
+ }
+ @Override public boolean dispatchKeyEvent(KeyEvent event){
+  int key=event.getKeyCode();
+  if(!playing&&!browsingCategories&&search!=null&&list!=null&&key==KeyEvent.KEYCODE_DPAD_UP&&event.getAction()==KeyEvent.ACTION_DOWN&&list.hasFocus()&&list.getSelectedItemPosition()<=0){search.requestFocus();return true;}
+  if(playing&&key==KeyEvent.KEYCODE_MENU){if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())setFullscreen(!fullscreen);return true;}
+  if(playing&&fullscreen&&!overlayVisible&&(key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER||key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN||key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT)){if(event.getAction()==KeyEvent.ACTION_UP)showPlayerOverlay(true);return true;}
+  if(playing&&fullscreen&&overlayVisible&&event.getAction()==KeyEvent.ACTION_DOWN){handler.removeCallbacks(hideOverlay);handler.postDelayed(hideOverlay,5500);}
+  return super.dispatchKeyEvent(event);
+ }
+ @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&fullscreen)applyFullscreenSystemUi();}
+ @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);if(browsingCategories&&categoryGrid!=null)categoryGrid.setNumColumns(categoryColumns());}
  void chooseQuality(){
   String[] names={"Auto","Up to 2160p","Up to 1080p","Up to 720p","Up to 480p","Up to 360p"};int[] heights={0,2160,1080,720,480,360};
   handler.removeCallbacks(hideOverlay);new AlertDialog.Builder(this).setTitle("Video quality (maximum)").setItems(names,(d,i)->{qualityHeight=heights[i];recoveryHeight=0;prefs.edit().putInt("qualityHeight",qualityHeight).apply();applyQuality();updatePlayerButtons();renderSettings();}).setOnDismissListener(d->showPlayerOverlay(false)).show();
