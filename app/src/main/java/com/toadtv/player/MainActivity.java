@@ -248,7 +248,7 @@ public class MainActivity extends Activity {
    String original=originalCategories.get(c);if(original==null){original=c.category;originalCategories.put(c,original);}
    c.category=original;applyChannelInfo(c,saved);
    Object value=saved.get(overrideKey(c));String dest=value instanceof String?(String)value:"";
-   if(Playlist.ADULTS.equals(original)||Playlist.ADULTS.equals(dest)||Playlist.UHD.equals(dest)||Playlist.CUSTOM.equals(dest)||!Arrays.asList(Playlist.CATEGORIES).contains(dest))dest="";
+   dest=Playlist.categoryOverride(original,dest);
    if(!dest.isEmpty()&&!"Filtered".equals(dest))c.category=dest;
    if(!c.customStreams.isEmpty()){Playlist.Channel copy=Playlist.customCopy(c);if(!copy.urls.isEmpty())custom.add(copy);}
    if(Playlist.excludedByAutomaticFilter(filtering,pass==1,dest,Playlist.knownUhdChannel(c)))excluded.add(c);else accepted.add(c);
@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
  }
  void channelActions(Playlist.Channel c,int position){
   final ChannelPosition p=new ChannelPosition(position,true);
-  if(Playlist.ADULTS.equals(c.category)){toggleFav(c);refreshPreservingPosition(p);return;}
+  if(Playlist.ADULTS.equals(c.category)&&(!adultsUnlocked||originalCategories.get(c)==null||Playlist.ADULTS.equals(originalCategories.get(c)))){toggleFav(c);refreshPreservingPosition(p);return;}
   String[] actions={favorites.contains(c.key())?"Remove favorite":"Add favorite","Move to category","Reset to original category","Edit channel name / location","Reset channel name / location"};
   new AlertDialog.Builder(this).setTitle(displayName(c)).setItems(actions,(dialog,i)->{if(i==0){toggleFav(c);refreshPreservingPosition(p);}else if(i==1)chooseChannelCategory(c,p);else if(i==2){prefs.edit().remove(overrideKey(c)).apply();applyCategoryOverrides();refreshPreservingPosition(p);Toast.makeText(this,"Original category restored",0).show();}else if(i==3)editChannelInfo(c,p);else resetChannelInfo(c,p);}).show();
  }
@@ -277,8 +277,8 @@ public class MainActivity extends Activity {
   });});dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
  }
  void chooseChannelCategory(Playlist.Channel c,ChannelPosition p){
-  ArrayList<String> choices=new ArrayList<>();for(String name:Playlist.CATEGORIES)if(!Playlist.ADULTS.equals(name)&&!Playlist.UHD.equals(name)&&!Playlist.CUSTOM.equals(name))choices.add(name);
-  new AlertDialog.Builder(this).setTitle("Move "+Playlist.channelName(c)+" to").setItems(choices.toArray(new String[0]),(dialog,i)->{String dest=choices.get(i);prefs.edit().putString(overrideKey(c),dest).apply();applyCategoryOverrides();refreshPreservingPosition(p);Toast.makeText(this,"Moved to "+dest,0).show();}).show();
+  ArrayList<String> choices=new ArrayList<>();for(String name:Playlist.CATEGORIES)if(!Playlist.UHD.equals(name)&&!Playlist.CUSTOM.equals(name))choices.add(name);
+  new AlertDialog.Builder(this).setTitle("Move "+Playlist.channelName(c)+" to").setItems(choices.toArray(new String[0]),(dialog,i)->{String dest=choices.get(i);SharedPreferences.Editor edit=prefs.edit().putString(overrideKey(c),dest);if(Playlist.ADULTS.equals(dest))edit.putBoolean("category.visible."+dest,true);edit.apply();applyCategoryOverrides();refreshPreservingPosition(p);Toast.makeText(this,"Moved to "+dest,0).show();}).show();
  }
  void toggleFav(Playlist.Channel c){if(!favorites.add(c.key()))favorites.remove(c.key());prefs.edit().putStringSet("favorites",new HashSet<>(favorites)).apply();Toast.makeText(this,favorites.contains(c.key())?"Added to favorites":"Removed from favorites",0).show();}
  Set<String> enabled(){return new HashSet<>(prefs.getStringSet("sources",new HashSet<>(Arrays.asList("0","1","2","5","6","7"))));}

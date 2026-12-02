@@ -4193,6 +4193,7 @@ public final class Playlist {
  static {for(String network:US_NETWORKS)US_NETWORK_KEYS.add(networkKey(network));}
  private static String networkKey(String value){return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");}
  public static boolean knownUhdChannel(Channel c){String id=c.id.toLowerCase(Locale.ROOT),name=networkKey(c.name.replaceAll("\\([^)]*\\)",""));return "US".equals(c.country)&&!FOREIGN.equals(c.category)&&!ADULTS.equals(c.category)&&(id.equals("clarity4k.us")||id.startsWith("clarity4k.us@")||id.equals("bloombergtv.us@plus")||name.equals("clarity4k")||name.equals("bloombergtvplus"));}
+ public static String categoryOverride(String original,String destination){return ADULTS.equals(original)||UHD.equals(destination)||CUSTOM.equals(destination)||!Arrays.asList(CATEGORIES).contains(destination)?"":destination;}
  public static boolean excludedByAutomaticFilter(boolean filtering,boolean originalRejected,String destination,boolean knownUhd){return "Filtered".equals(destination)||(filtering&&originalRejected&&destination.isEmpty()&&!knownUhd);}
  public static void markCustom(List<Channel> channels){for(Channel c:channels)c.customStreams.addAll(c.urls);}
  public static Channel customCopy(Channel c){Channel copy=new Channel(c.name,c.id,c.group,c.logo,c.country,c.category,c.city,c.state,c.geoTagged);copy.customName=c.customName;copy.customCity=c.customCity;copy.customState=c.customState;copy.logoUrls.addAll(c.logoUrls);for(String u:c.urls)if(c.customStreams.contains(u)){copy.urls.add(u);copy.customStreams.add(u);}return copy;}
