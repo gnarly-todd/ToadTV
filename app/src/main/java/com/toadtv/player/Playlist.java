@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 
 public final class Playlist {
  public static final class Channel {
-  public String name,id,group,logo,category; public boolean geoTagged; public String country; public String city="",state=""; public String customName="",customCity="",customState=""; public final ArrayList<String> urls=new ArrayList<>(); public final ArrayList<String> logoUrls=new ArrayList<>();
+  public String name,id,group,logo,category; public boolean geoTagged; public String country; public String city="",state=""; public String customName="",customCity="",customState=""; public final Set<String> customStreams=new LinkedHashSet<>(); public final ArrayList<String> urls=new ArrayList<>(); public final ArrayList<String> logoUrls=new ArrayList<>();
   Channel(String n,String i,String g,String l,String explicitCountry,String sourceCountry){name=n;id=i;group=g;logo=l;if(valid(l))logoUrls.add(l);country=country(i,explicitCountry,sourceCountry);category=classify(g,n,i,explicitCountry,sourceCountry);geoTagged=GeoAvailability.tagged(n);}
   Channel(String n,String i,String g,String l,String storedCountry,String storedCategory,String storedCity,String storedState,boolean storedGeo){name=n;id=i;group=g;logo=l;country=storedCountry;category=storedCategory;city=storedCity;state=storedState;geoTagged=storedGeo;}
   public String key(){return id.isEmpty()?name.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.toLowerCase(Locale.ROOT);}
@@ -29,8 +29,8 @@ public final class Playlist {
  private static final String FOREIGN="Foreign";
  public static final String ADULTS="Adults Only";
  public static final String EVENTS="Live Events / PPV";
- public static final String UHD="4K / UHD";
- public static final String[] CATEGORIES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL,USA_LOCAL,USA_ENTERTAINMENT,MLB,NBA,NFL,NHL,SOCCER,USA_SPORTS,EVENTS,MOVIES,SHOWS,FOREIGN,ADULTS,"Filtered",UHD};
+ public static final String UHD="4K / UHD", CUSTOM="Custom Playlists";
+ public static final String[] CATEGORIES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL,USA_LOCAL,USA_ENTERTAINMENT,MLB,NBA,NFL,NHL,SOCCER,USA_SPORTS,EVENTS,MOVIES,SHOWS,FOREIGN,ADULTS,"Filtered",UHD,CUSTOM};
  private static final String[] LOCAL_AFFILIATES={ABC_LOCAL,CBS_LOCAL,FOX_LOCAL,NBC_LOCAL};
  private static final Pattern COUNTRY_ID=Pattern.compile("\\.([a-z]{2})(?:@[^ ]*)?$",Pattern.CASE_INSENSITIVE);
  private static final Pattern CALL_SIGN=Pattern.compile("(?i)(?:^|[^A-Za-z0-9])([WK][A-Z]{2,3})(?:[- ]?(?:DT|TV|LD|CD)(?:\\d+)?)?(?=$|[^A-Za-z0-9])");
@@ -4192,13 +4192,17 @@ public final class Playlist {
  private static final Set<String> US_NETWORK_KEYS=new HashSet<>();
  static {for(String network:US_NETWORKS)US_NETWORK_KEYS.add(networkKey(network));}
  private static String networkKey(String value){return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");}
+ public static boolean knownUhdChannel(Channel c){String id=c.id.toLowerCase(Locale.ROOT),name=networkKey(c.name.replaceAll("\\([^)]*\\)",""));return "US".equals(c.country)&&!FOREIGN.equals(c.category)&&!ADULTS.equals(c.category)&&(id.equals("clarity4k.us")||id.startsWith("clarity4k.us@")||id.equals("bloombergtv.us@plus")||name.equals("clarity4k")||name.equals("bloombergtvplus"));}
+ public static boolean excludedByAutomaticFilter(boolean filtering,boolean originalRejected,String destination,boolean knownUhd){return "Filtered".equals(destination)||(filtering&&originalRejected&&destination.isEmpty()&&!knownUhd);}
+ public static void markCustom(List<Channel> channels){for(Channel c:channels)c.customStreams.addAll(c.urls);}
+ public static Channel customCopy(Channel c){Channel copy=new Channel(c.name,c.id,c.group,c.logo,c.country,c.category,c.city,c.state,c.geoTagged);copy.customName=c.customName;copy.customCity=c.customCity;copy.customState=c.customState;copy.logoUrls.addAll(c.logoUrls);for(String u:c.urls)if(c.customStreams.contains(u)){copy.urls.add(u);copy.customStreams.add(u);}return copy;}
  public static boolean realUsChannel(Channel c){
   if(c.category.equals(EVENTS))return true;
   String n=norm(c.name),g=norm(c.group);
   if((c.category.equals(MOVIES)||c.category.equals(SHOWS))&&has(n+g,"24 7","247","24x7","24 hour","24 hours"))return true;
   if(c.category.equals(FOREIGN)||c.category.equals(ADULTS)||(!c.country.isEmpty()&&!c.country.equals("US")))return false;
   if(has(n,"webcam","camera","test stream","promo","trailer","radio","podcast","youtube","twitch","shopping demo","placeholder","offline"))return false;
-  if(!overrideCategory(c.name,c.id).isEmpty())return true;
+  if(knownUhdChannel(c)||!overrideCategory(c.name,c.id).isEmpty())return true;
   if((c.category.endsWith("Local Networks")&&!stationMarket(c).isEmpty())||affiliate(c.name,c.id)>=0||broadcastNetwork(c.name,c.id)>=0)return true;
   if("US".equals(c.country)&&localCall(c.name,c.id))return true;
   String id=c.id.split("@",2)[0].replaceFirst("(?i)\\.us$","");
@@ -4221,7 +4225,7 @@ public final class Playlist {
  public static List<Channel> merge(List<Channel> input){
   int[] parent=new int[input.size()];Map<String,Integer> identities=new HashMap<>(),streams=new HashMap<>();
   for(int i=0;i<input.size();i++){parent[i]=i;Channel c=input.get(i);String identity=c.id.isEmpty()?"name:"+norm(GeoAvailability.clean(c.name))+"|"+c.country:"id:"+c.id.toLowerCase(Locale.ROOT);Integer old=identities.putIfAbsent(identity,i);if(old!=null)join(parent,old,i);for(String u:c.urls){old=streams.putIfAbsent(u,i);if(old!=null)join(parent,old,i);}}
-  Map<Integer,Channel> m=new LinkedHashMap<>();for(int i=0;i<input.size();i++){Channel c=input.get(i);int key=root(parent,i);Channel old=m.get(key);if(old==null)m.put(key,c);else{for(String u:c.urls)if(!old.urls.contains(u))old.urls.add(u);old.geoTagged|=c.geoTagged;if(!valid(old.logo)&&valid(c.logo))old.logo=c.logo;for(String art:c.logoUrls)if(!old.logoUrls.contains(art))old.logoUrls.add(art);if(old.country.isEmpty()||("US".equals(old.country)&&!c.country.isEmpty()&&!"US".equals(c.country)))old.country=c.country;if(old.city.isEmpty()){String market=stationMarket(c);if(!c.city.isEmpty()){old.city=c.city;old.state=c.state;}else if(!market.isEmpty()){String[] loc=market.split(", ",2);old.city=loc[0];old.state=loc[1];}}if(rank(c.category)>rank(old.category))old.category=c.category;String forced=overrideCategory(old.name,old.id);if(forced.isEmpty())forced=overrideCategory(c.name,c.id);if(!forced.isEmpty()&&!old.category.equals(FOREIGN)&&!old.category.equals(ADULTS))old.category=forced;}}
+  Map<Integer,Channel> m=new LinkedHashMap<>();for(int i=0;i<input.size();i++){Channel c=input.get(i);int key=root(parent,i);Channel old=m.get(key);if(old==null)m.put(key,c);else{for(String u:c.urls)if(!old.urls.contains(u))old.urls.add(u);old.customStreams.addAll(c.customStreams);old.geoTagged|=c.geoTagged;if(!valid(old.logo)&&valid(c.logo))old.logo=c.logo;for(String art:c.logoUrls)if(!old.logoUrls.contains(art))old.logoUrls.add(art);if(old.country.isEmpty()||("US".equals(old.country)&&!c.country.isEmpty()&&!"US".equals(c.country)))old.country=c.country;if(old.city.isEmpty()){String market=stationMarket(c);if(!c.city.isEmpty()){old.city=c.city;old.state=c.state;}else if(!market.isEmpty()){String[] loc=market.split(", ",2);old.city=loc[0];old.state=loc[1];}}if(rank(c.category)>rank(old.category))old.category=c.category;String forced=overrideCategory(old.name,old.id);if(forced.isEmpty())forced=overrideCategory(c.name,c.id);if(!forced.isEmpty()&&!old.category.equals(FOREIGN)&&!old.category.equals(ADULTS))old.category=forced;}}
   ArrayList<Channel> a=new ArrayList<>(m.values());Collections.sort(a,(x,y)->x.name.compareToIgnoreCase(y.name));return a;
  }
  public static String download(String address,int max) throws IOException {if(!valid(address))throw new IOException("Invalid HTTP(S) URL");HttpURLConnection h=(HttpURLConnection)new URL(address).openConnection();long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(18);h.setConnectTimeout(5000);h.setReadTimeout(5000);h.setInstanceFollowRedirects(true);h.setRequestProperty("User-Agent","ToadTV/0.2.21");try{int code=h.getResponseCode();if(code!=200)throw new IOException("HTTP "+code);try(InputStream raw=h.getInputStream();InputStream in=address.endsWith(".gz")?new java.util.zip.GZIPInputStream(raw):raw;ByteArrayOutputStream o=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted()||System.nanoTime()>deadline)throw new IOException("Download deadline exceeded");if(o.size()+n>max)throw new IOException("Download too large");o.write(b,0,n);}return new String(o.toByteArray(),StandardCharsets.UTF_8);}}finally{h.disconnect();}}
