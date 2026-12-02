@@ -257,10 +257,10 @@ public class MainActivity extends Activity {
  }
  void settingRow(String label,String description,Runnable action){
   LinearLayout item=row();item.setPadding(dp(14),dp(10),dp(14),dp(10));item.setBackground(interactive(CARD,false));item.setFocusable(true);item.setClickable(true);item.setMinimumHeight(dp(66));
-  LinearLayout words=new LinearLayout(this);words.setOrientation(1);words.addView(heading(label,16));words.addView(secondary(description,13));item.addView(words,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=heading("›",24);arrow.setTextColor(ACCENT);item.addView(arrow);item.setOnClickListener(v->action.run());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);settingsItems.addView(item,p);
+  LinearLayout words=new LinearLayout(this);words.setOrientation(1);words.addView(heading(label,16));TextView descriptionView=secondary(description,13);words.addView(descriptionView);if("Refresh program guide".equals(label))guideSettingStatus=descriptionView;item.addView(words,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=heading("›",24);arrow.setTextColor(ACCENT);item.addView(arrow);item.setOnClickListener(v->action.run());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);settingsItems.addView(item,p);
  }
  String appVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "Unknown";}}
- void renderSettings(){if(settingsItems==null)return;for(Map.Entry<String,Button> e:settingsTabs.entrySet())styleTab(e.getValue(),e.getKey().equals(settingsTab));settingsItems.removeAllViews();settingsItems.addView(heading(settingsTab,20));switch(settingsTab){
+ void renderSettings(){if(settingsItems==null)return;guideSettingStatus=null;for(Map.Entry<String,Button> e:settingsTabs.entrySet())styleTab(e.getValue(),e.getKey().equals(settingsTab));settingsItems.removeAllViews();settingsItems.addView(heading(settingsTab,20));switch(settingsTab){
   case "Playback":
    stabilityRow("Enhanced buffering","buffer");stabilityRow("Automatic reconnection","reconnect");stabilityRow("Automatic source switching","failover");stabilityRow("Adaptive quality recovery","adaptive");stabilityRow("Live-edge recovery","live");stabilityRow("Prioritize reliable sources","health");stabilityRow("Pause background scans during playback","scan");stabilityRow("Playback watchdog","watchdog");
    settingRow("Preferred quality",qualityHeight==0?"Auto • adaptive resolution":"Up to "+qualityHeight+"p",()->chooseQuality());
@@ -380,7 +380,7 @@ public class MainActivity extends Activity {
  }
  static final String DEFAULT_GUIDE="https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz";
  String guideStatus="Not loaded"; TextView playerGuide;
- String guideFor(Playlist.Channel c){String v=guide.get(Guide.key(c.id.split("@",2)[0]));if(v==null)v=guide.get(Guide.matchKey(c.id.split("@",2)[0]));if(v==null)v=guide.get(Guide.matchKey(c.name));if(v==null)v=guide.get(Guide.key(GeoAvailability.clean(c.name).replaceAll("(?i)\\b(?:ABC|CBS|FOX|NBC)\\s+","").replaceAll("\\([^)]*\\)","").trim()));if(v==null)v=guide.get(Guide.key(c.name));return v;}
+ String guideFor(Playlist.Channel c){String v=guide.get(Guide.key(c.id.split("@",2)[0]));if(v==null)v=guide.get(Guide.matchKey(c.id.split("@",2)[0]));if(v==null)v=guide.get(Guide.matchKey(c.name.replaceAll("\\([^)]*\\b[0-9]{3,4}[pi]\\b[^)]*\\)","").trim()));if(v==null)v=guide.get(Guide.key(GeoAvailability.clean(c.name).replaceAll("(?i)\\b(?:ABC|CBS|FOX|NBC)\\s+","").replaceAll("\\([^)]*\\)","").trim()));if(v==null)v=guide.get(Guide.key(c.name));return v;}
  void updatePlayerGuide(){if(playing&&current!=null&&playerGuide!=null){String v=guideFor(current);playerGuide.setText(v==null?"Guide: "+guideStatus:v);}}
  final Runnable guideRefresh=()->loadGuide();
  int guideGeneration=0;long guideLastFinished=0;String guideActiveUrl="";
@@ -390,14 +390,14 @@ public class MainActivity extends Activity {
  void loadGuide(boolean force){
   if(destroyed)return;String configured=prefs.getString("epg",DEFAULT_GUIDE);final String url=configured.isEmpty()?DEFAULT_GUIDE:configured;
   if(guideLoading&&url.equals(guideActiveUrl))return;
-  if(!force&&url.equals(guideActiveUrl)&&guideLastFinished>0&&android.os.SystemClock.elapsedRealtime()-guideLastFinished<900000L)return;
-  handler.removeCallbacks(guideRefresh);guideActiveUrl=url;final int generation=++guideGeneration;guideLoading=true;guide=new HashMap<>();setGuideStatus("Loading guides (0/3)"); 
+  if(!force&&url.equals(guideActiveUrl)&&guideLastFinished>0&&android.os.SystemClock.elapsedRealtime()-guideLastFinished<900000L){handler.removeCallbacks(guideRefresh);handler.postDelayed(guideRefresh,900000L-(android.os.SystemClock.elapsedRealtime()-guideLastFinished));return;}
+  handler.removeCallbacks(guideRefresh);guideActiveUrl=url;final int generation=++guideGeneration;guideLoading=true;guide=new HashMap<>(); 
   final String[] feeds=url.equals(DEFAULT_GUIDE)||url.endsWith("/epg_ripper_US1.xml.gz")?new String[]{DEFAULT_GUIDE.replace("US2","US_SPORTS1"),DEFAULT_GUIDE,DEFAULT_GUIDE.replace("US2","US_LOCALS1")}:new String[]{url};
   final String[] names=feeds.length==3?new String[]{"Sports","National","Local"}:new String[]{"Custom"};
   setGuideStatus("Loading guides (0/"+feeds.length+")");
   final ExecutorService pool=Executors.newFixedThreadPool(feeds.length);final CompletionService<Map.Entry<Integer,Map<String,String>>> completion=new ExecutorCompletionService<>(pool);
   final long now=System.currentTimeMillis();
-  for(int i=0;i<feeds.length;i++){final int n=i;completion.submit(()->{try{return new AbstractMap.SimpleImmutableEntry<>(n,Guide.download(feeds[n],now,n==2?120:40));}catch(Exception e){android.util.Log.w("ToadTV","Guide "+names[n]+" failed",e);return new AbstractMap.SimpleImmutableEntry<Integer,Map<String,String>>(n,Collections.singletonMap("",e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}});}
+  for(int i=0;i<feeds.length;i++){final int n=i;completion.submit(()->{try{return new AbstractMap.SimpleImmutableEntry<>(n,Guide.download(feeds[n],now,feeds.length==1||n==2?120:40));}catch(Exception e){android.util.Log.w("ToadTV","Guide "+names[n]+" failed",e);return new AbstractMap.SimpleImmutableEntry<Integer,Map<String,String>>(n,Collections.singletonMap("",e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}});}
   new Thread(()->{
    Map<String,String> entries=new HashMap<>();ArrayList<String> errors=new ArrayList<>();int done=0;final long deadline=android.os.SystemClock.elapsedRealtime()+125000L;
    try{while(done<feeds.length){Future<Map.Entry<Integer,Map<String,String>>> f=completion.poll(Math.max(0,deadline-android.os.SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);if(f==null){errors.add("Remaining feeds timed out");break;}Map.Entry<Integer,Map<String,String>> result=f.get();done++;Map<String,String> data=result.getValue();if(data.containsKey(""))errors.add(names[result.getKey()]+": "+data.get(""));else if(data.isEmpty())errors.add(names[result.getKey()]+": no current entries");else entries.putAll(data);

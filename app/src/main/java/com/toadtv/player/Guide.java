@@ -4,7 +4,7 @@ public final class Guide {
  static String key(String s){return s==null?"":s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");}
  static int digits(String s,int at,int count){int n=0;for(int i=at;i<at+count;i++){int d=s.charAt(i)-'0';if(d<0||d>9)throw new IllegalArgumentException();n=n*10+d;}return n;}
  static long timestamp(String s){try{if(s==null||s.length()<14)return -1;int y=digits(s,0,4),m=digits(s,4,2),d=digits(s,6,2),hour=digits(s,8,2),minute=digits(s,10,2),sec=digits(s,12,2);if(m<1||m>12||d<1||d>31||hour>23||minute>59||sec>60)return -1;
-  int yy=y-(m<=2?1:0),era=Math.floorDiv(yy,400),yoe=yy-era*400,mp=m+(m>2?-3:9),doy=(153*mp+2)/5+d-1;long days=era*146097L+yoe*365L+yoe/4-yoe/100+doy-719468L;
+  int yy=y-(m<=2?1:0),era=(yy>=0?yy:yy-399)/400,yoe=yy-era*400,mp=m+(m>2?-3:9),doy=(153*mp+2)/5+d-1;long days=era*146097L+yoe*365L+yoe/4-yoe/100+doy-719468L;
   int p=14;while(p<s.length()&&Character.isWhitespace(s.charAt(p)))p++;int offset=0;if(p<s.length()&&(s.charAt(p)=='+'||s.charAt(p)=='-'))offset=(digits(s,p+1,2)*60+digits(s,p+3,2))*(s.charAt(p)=='-'?-1:1);
   return (days*86400L+hour*3600L+minute*60L+sec-offset*60L)*1000L;
  }catch(Exception e){return -1;}}
