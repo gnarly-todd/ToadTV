@@ -4250,8 +4250,26 @@ public final class Playlist {
  private static String qualityId(String id){return id.toLowerCase(Locale.ROOT).replaceFirst("@"+RESOLUTION_TOKEN+"$","");}
  private static String variantIdentity(Channel c){String name=qualityName(c.name);if(name.isEmpty()||name.equals("unnamed")||localCategory(c.category))return "";return "variant:"+c.category+"|"+c.country+"|"+name;}
  public static int playbackPriority(int height,int cap,int reliability,boolean preferQuality,boolean preferStability,boolean reachable,boolean unavailable,boolean cooldown){int h=cap>0?Math.min(height,cap):height;int tier=h>=4320?7:h>=2160?6:h>=1440?5:h>=1080?4:h>=720?3:h>=576?2:h>0?1:0;int score=preferQuality?tier*12:0;if(preferStability){score+=Math.max(-20,Math.min(20,reliability))*8;if(reachable)score+=10;}if(unavailable)score-=5000;if(cooldown)score-=10000;return score;}
+ private static final Pattern VIRTUAL_NUMBER=Pattern.compile("(?<!\\d)(\\d{1,2})[.-](\\d{1,2})(?!\\d)");
+ // The explicit station name and virtual subchannel identify the displayed feed more reliably
+ // than provider-specific tvg-id suffixes, which may disagree across playlists.
+ private static String namedStationIdentity(Channel c){
+  Matcher channel=VIRTUAL_NUMBER.matcher(c.name);if(!channel.find())return "";
+  Matcher call=STATION_IDENTITY.matcher(c.name);while(call.find()){String sign=call.group(1).toUpperCase(Locale.ROOT);if(AFFILIATES.containsKey(sign)||STATION_MARKETS.containsKey(sign)||EXTRA_STATION_MARKETS.containsKey(sign))return "station:"+sign+":"+Integer.parseInt(channel.group(2));}return "";
+ }
+ private static String localTitleIdentity(Channel c){
+  if(!localCategory(c.category)||(!c.country.isEmpty()&&!"US".equals(c.country))||namedStationIdentity(c).isEmpty())return "";
+  return "local-display:"+c.category+"|"+norm(localName(c,GeoAvailability.clean(c.name))).trim();
+ }
+ public static List<List<Channel>> mergeLibraryBuckets(List<Channel> accepted,List<Channel> excluded){
+  ArrayList<Channel> good=new ArrayList<>(accepted),bad=new ArrayList<>();Set<String> titles=new HashSet<>();
+  for(Channel c:accepted){String title=localTitleIdentity(c);if(!title.isEmpty())titles.add(title);}
+  for(Channel c:excluded){String title=localTitleIdentity(c);if(!title.isEmpty()&&titles.contains(title))good.add(c);else bad.add(c);}
+  return Arrays.asList(merge(good),merge(bad));
+ }
  private static String stationIdentity(Channel c){
   if(!localCategory(c.category)||(!c.country.isEmpty()&&!"US".equals(c.country)))return "";
+  String named=namedStationIdentity(c);if(!named.isEmpty())return named;
   for(String value:new String[]{c.id,c.name}){
    Matcher m=STATION_IDENTITY.matcher(value);
    while(m.find()){
@@ -4293,6 +4311,7 @@ public final class Playlist {
    String id=qualityId(c.id),name=qualityName(c.name);boolean local=localCategory(c.category);
    // Network-wide IDs are not safe identities for distinct local affiliates.
    boolean genericLocal=local&&Arrays.asList("abc.us","cbs.us","fox.us","nbc.us","abc","cbs","fox","nbc").contains(id);
+   String title=localTitleIdentity(c);if(!title.isEmpty())linkIdentity(identities,parent,scope+title,i);
    if(!station.isEmpty())linkIdentity(identities,parent,scope+station,i);
    else if(!id.isEmpty()&&!genericLocal)linkIdentity(identities,parent,scope+"id:"+id,i);
    else if(!name.isEmpty())linkIdentity(identities,parent,scope+"name:"+name+"|"+country+"|"+(local?c.category+"|"+market:""),i);
