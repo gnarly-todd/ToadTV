@@ -261,7 +261,7 @@ public class MainActivity extends Activity {
    settingRow("ToadTV "+appVersion(),"Media3 ExoPlayer • Android and Fire TV",()->new AlertDialog.Builder(this).setTitle("ToadTV "+appVersion()).setMessage("No account, telemetry or app-inserted ads. Use only authorized streams. Availability varies by source and location.").setPositiveButton("OK",null).show());
    settingRow("Source policy","Public and user-provided authorized streams only",()->new AlertDialog.Builder(this).setTitle("Source policy").setMessage("Geo-blocked channels are hidden when all sources explicitly report a regional restriction. Uncertain checks remain visible. No geographic restriction bypass.").setPositiveButton("OK",null).show());break;
   default:
-   settingRow("Playlist sources","Choose enabled public M3U sources",()->sourceSettings());settingRow("Custom playlists","Add, remove or edit multiple public M3U URLs",()->customPlaylists());settingRow("Stream health check",auditRunning?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels",()->audit());settingRow("Adults Only PIN","Set or change local parental PIN",()->adultPin(()->setAdultPin(true)));settingRow("XMLTV guide","Configure the optional program guide URL",()->editUrl("Public XMLTV guide URL","epg",()->loadGuide()));settingRow("Refresh channels","Reload the library and recheck all stream availability",()->refresh(true));settingRow("Refresh program guide",guideStatus,()->{loadGuide();Toast.makeText(this,guideStatus,Toast.LENGTH_LONG).show();});
+   settingRow("Playlist sources","Choose enabled public M3U sources",()->sourceSettings());settingRow("Custom playlists","Add, remove or edit multiple public M3U URLs",()->customPlaylists());settingRow("Stream health check",auditRunning?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels",()->audit());settingRow("Adults Only PIN","Set or change local parental PIN",()->adultPin(()->setAdultPin(true)));settingRow("XMLTV guide","Configure the optional program guide URL",()->editUrl("Public XMLTV guide URL","epg",()->loadGuide()));settingRow("Refresh channels","Refresh now; saved channels remain available",()->refresh(true));settingRow("Refresh program guide",guideStatus,()->{loadGuide();Toast.makeText(this,guideStatus,Toast.LENGTH_LONG).show();});
  }}
  ArrayList<String> customUrls(){ArrayList<String> result=new ArrayList<>();String legacy=prefs.getString("custom","");if(Playlist.valid(legacy))result.add(legacy);for(String url:prefs.getString("customUrls","").split("\\n"))if(Playlist.valid(url)&&!result.contains(url))result.add(url);return result;}
  void customPlaylists(){ArrayList<String> urls=customUrls();EditText edit=new EditText(this);edit.setText(android.text.TextUtils.join("\n",urls));edit.setHint("One public HTTP(S) M3U URL per line");edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_VARIATION_URI);edit.setMinLines(4);
@@ -271,27 +271,97 @@ public class MainActivity extends Activity {
  interface PinAction{void run(String pin);}
  void pinDialog(String title,PinAction action){EditText edit=new EditText(this);edit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);edit.setHint("4–8 digit PIN");AlertDialog d=new AlertDialog.Builder(this).setTitle(title).setView(edit).setPositiveButton("Continue",null).setNegativeButton("Cancel",null).create();d.setOnShowListener(v->d.getButton(-1).setOnClickListener(b->{String pin=edit.getText().toString();if(!pin.matches("[0-9]{4,8}")){edit.setError("Enter 4–8 digits");return;}d.dismiss();action.run(pin);}));d.show();}
  void adultPin(Runnable after){String stored=prefs.getString("adultHash","");if(stored.isEmpty()){setAdultPin(false);return;}pinDialog("Adults Only • enter PIN",pin->{String hash=pinHash(pin,prefs.getString("adultSalt",""));if(!hash.isEmpty()&&java.security.MessageDigest.isEqual(hash.getBytes(StandardCharsets.UTF_8),stored.getBytes(StandardCharsets.UTF_8))){adultsUnlocked=true;after.run();}else Toast.makeText(this,"Incorrect PIN",0).show();});}
- void applyAdultMetadata(List<Playlist.Channel> all){File cache=new File(getCacheDir(),"adult-metadata.json");try{String data;if(cache.exists()){data=read(cache);if(System.currentTimeMillis()-cache.lastModified()>=604800000L)new Thread(()->{try{String fresh=Playlist.download("https://iptv-org.github.io/api/channels.json",25000000);new org.json.JSONArray(fresh);write(cache,fresh);}catch(Exception ignored){}}).start();}else{try{data=Playlist.download("https://iptv-org.github.io/api/channels.json",25000000);new org.json.JSONArray(data);write(cache,data);}catch(Exception e){if(!cache.exists())return;data=read(cache);}}org.json.JSONArray a=new org.json.JSONArray(data);Set<String> ids=new HashSet<>();Map<String,String> countries=new HashMap<>();Map<String,org.json.JSONObject> locations=new HashMap<>();for(int i=0;i<a.length();i++){org.json.JSONObject j=a.optJSONObject(i);if(j!=null){String key=j.optString("id").toLowerCase(Locale.ROOT);if(j.optBoolean("is_nsfw"))ids.add(key);if(!key.isEmpty())locations.put(key,j);String country=j.optString("country","");if(!key.isEmpty()&&!country.isEmpty())countries.put(key,country);}}for(Playlist.Channel c:all){String id=c.id.toLowerCase(Locale.ROOT).split("@",2)[0];if(ids.contains(id))c.category=Playlist.ADULTS;String country=countries.get(id);if(country!=null)Playlist.applyCountryMetadata(c,country);org.json.JSONObject location=locations.get(id);if(location!=null)Playlist.applyLocation(c,location.optString("city",""),location.optString("subdivision",""));}}catch(Exception ignored){}}
- void audit(){if(loading){Toast.makeText(this,"Playlist refresh is running",0).show();return;}if(channels.isEmpty()){refresh(true);return;}saveHealthCache();scanGeoChannels(true);refreshGeoUi();renderSettings();Toast.makeText(this,"Checking enabled non-adult stream sources",0).show();}
+ void applyAdultMetadata(List<Playlist.Channel> all,boolean allowDownload){File cache=new File(getCacheDir(),"adult-metadata.json");try{String data;if(cache.exists()){data=read(cache);if(allowDownload&&System.currentTimeMillis()-cache.lastModified()>=604800000L)new Thread(()->{try{String fresh=Playlist.download("https://iptv-org.github.io/api/channels.json",25000000);new org.json.JSONArray(fresh);write(cache,fresh);}catch(Exception ignored){}}).start();}else{if(!allowDownload)return;try{data=Playlist.download("https://iptv-org.github.io/api/channels.json",25000000);new org.json.JSONArray(data);write(cache,data);}catch(Exception e){if(!cache.exists())return;data=read(cache);}}org.json.JSONArray a=new org.json.JSONArray(data);Set<String> ids=new HashSet<>();Map<String,String> countries=new HashMap<>();Map<String,org.json.JSONObject> locations=new HashMap<>();for(int i=0;i<a.length();i++){org.json.JSONObject j=a.optJSONObject(i);if(j!=null){String key=j.optString("id").toLowerCase(Locale.ROOT);if(j.optBoolean("is_nsfw"))ids.add(key);if(!key.isEmpty())locations.put(key,j);String country=j.optString("country","");if(!key.isEmpty()&&!country.isEmpty())countries.put(key,country);}}for(Playlist.Channel c:all){String id=c.id.toLowerCase(Locale.ROOT).split("@",2)[0];if(ids.contains(id))c.category=Playlist.ADULTS;String country=countries.get(id);if(country!=null)Playlist.applyCountryMetadata(c,country);org.json.JSONObject location=locations.get(id);if(location!=null)Playlist.applyLocation(c,location.optString("city",""),location.optString("subdivision",""));}}catch(Exception ignored){}}
+ void audit(){if(refreshRunning){Toast.makeText(this,"Playlist refresh is running",0).show();return;}if(channels.isEmpty()){refresh(true);return;}saveHealthCache();scanGeoChannels(true);refreshGeoUi();renderSettings();Toast.makeText(this,"Checking enabled non-adult stream sources",0).show();}
  void sourceSettings(){Set<String> en=enabled();boolean[] checked=new boolean[SOURCES.length];for(int i=0;i<checked.length;i++)checked[i]=en.contains(""+i);new AlertDialog.Builder(this).setTitle("Public playlist sources").setMultiChoiceItems(SOURCE_NAMES,checked,(d,i,b)->checked[i]=b).setPositiveButton("Apply",(d,i)->{Set<String> next=new HashSet<>();for(int j=0;j<checked.length;j++)if(checked[j])next.add(""+j);prefs.edit().putStringSet("sources",next).apply();refresh(true);}).setNegativeButton("Cancel",null).show();}
  void editUrl(String title,String key,Runnable after){EditText edit=new EditText(this);edit.setSingleLine(true);edit.setText(prefs.getString(key,key.equals("epg")?DEFAULT_GUIDE:""));edit.setHint("https://… (empty removes)");new AlertDialog.Builder(this).setTitle(title).setView(edit).setPositiveButton("Save",(d,i)->{String url=edit.getText().toString().trim();if(!url.isEmpty()&&!Playlist.valid(url)){Toast.makeText(this,"Use a valid HTTP(S) URL",1).show();return;}prefs.edit().putString(key,url).apply();after.run();}).setNegativeButton("Cancel",null).show();}
  String read(File f)throws IOException{try(InputStream in=new FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>30000000)throw new IOException("Cache too large");out.write(b,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);}}
  void write(File f,String text)throws IOException{File tmp=new File(f.getPath()+".tmp");try(OutputStream out=new FileOutputStream(tmp)){out.write(text.getBytes(StandardCharsets.UTF_8));}if(!tmp.renameTo(f)){tmp.delete();throw new IOException("Cache update failed");}}
- void refresh(boolean force){if(loading){Toast.makeText(this,"Refresh already running",0).show();return;}loading=true;logoFailed.clear();updateStatus("Refreshing public playlists…");if(browsingCategories&&categoryAdapter!=null)categoryAdapter.notifyDataSetChanged();Set<String> en=enabled();ArrayList<String> custom=customUrls();ArrayList<String> urls=new ArrayList<>();for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i))urls.add(SOURCES[i]);for(String url:custom)if(!urls.contains(url))urls.add(url);new Thread(()->{ArrayList<Playlist.Channel> all=new ArrayList<>();ArrayList<String> errs=new ArrayList<>();
- java.util.concurrent.ExecutorService downloads=java.util.concurrent.Executors.newFixedThreadPool(Math.max(1,Math.min(10,urls.size())));
- ArrayList<java.util.concurrent.Future<List<Playlist.Channel>>> jobs=new ArrayList<>();
- final long deadline=android.os.SystemClock.elapsedRealtime()+25000L;
- try{
- for(String url:urls)jobs.add(downloads.submit(()->{
- File f=new File(getCacheDir(),"m3u-"+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)));
- String country=(url.equals(SOURCES[1])||url.equals(SOURCES[6]))?"US":"";
- if(!force&&f.exists()&&System.currentTimeMillis()-f.lastModified()<86400000L){try{List<Playlist.Channel> cached=Playlist.parse(read(f),country);if(!cached.isEmpty())return cached;}catch(Exception ignored){}}
- try{String data=Playlist.download(url,25000000);List<Playlist.Channel> parsed=Playlist.parse(data,country);if(parsed.isEmpty())throw new IOException("Empty playlist");try{write(f,data);}catch(Exception ignored){}return parsed;}
- catch(Exception e){synchronized(errs){errs.add(Playlist.redact(url));}if(f.exists())return Playlist.parse(read(f),country);return Collections.emptyList();}
- }));
- for(int i=0;i<jobs.size();i++){try{all.addAll(jobs.get(i).get(Math.max(0,deadline-android.os.SystemClock.elapsedRealtime()),java.util.concurrent.TimeUnit.MILLISECONDS));}catch(Exception e){jobs.get(i).cancel(true);synchronized(errs){errs.add(Playlist.redact(urls.get(i)));}String url=urls.get(i);File f=new File(getCacheDir(),"m3u-"+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)));try{if(f.exists())all.addAll(Playlist.parse(read(f),(url.equals(SOURCES[1])||url.equals(SOURCES[6]))?"US":""));}catch(Exception ignored){}}final int done=i+1;runOnUiThread(()->{if(!destroyed&&loading)updateStatus("Refreshing public playlists… "+done+"/"+urls.size());});}
- }finally{downloads.shutdownNow();}
- applyAdultMetadata(all);List<Playlist.Channel> excluded=new ArrayList<>();for(Playlist.Channel c:all)if(!Playlist.realUsChannel(c)&&!Playlist.ADULTS.equals(c.category))excluded.add(c);all.removeIf(c->!Playlist.realUsChannel(c));List<Playlist.Channel> merged=Playlist.merge(all);List<Playlist.Channel> mergedExcluded=Playlist.merge(excluded);runOnUiThread(()->{if(destroyed)return;loading=false;if(!merged.isEmpty()||channels.isEmpty()){originalCategories.clear();originalAccepted=merged;originalRejected=mergedExcluded;channels=merged;rejected=mergedExcluded;try{applyCategoryOverrides();}catch(RuntimeException e){android.util.Log.e("ToadTV","Category overrides failed",e);channels=merged;rejected=mergedExcluded;originalCategories.clear();}}failures=new ArrayList<>(errs);filter();handler.postDelayed(()->{if(!destroyed&&!loading)scanGeoChannels(false);},1000);if(channels.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");else if(playing)latestStatus=channels.size()+" channels";loadGuide();});}).start();}
+ static final long LIBRARY_TTL=86400000L;
+ boolean refreshRunning=false,refreshQueued=false;
+ File playlistFile(String url){return new File(getCacheDir(),"m3u-"+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)));}
+ String playlistCountry(String url){return (url.equals(SOURCES[1])||url.equals(SOURCES[6]))?"US":"";}
+ String librarySignature(List<String> urls){return UUID.nameUUIDFromBytes(android.text.TextUtils.join("\n",urls).getBytes(StandardCharsets.UTF_8)).toString();}
+ android.util.AtomicFile libraryFile(String signature){return new android.util.AtomicFile(new File(getFilesDir(),"library-v1-"+signature+".bin"));}
+ void writeChannelList(DataOutputStream out,List<Playlist.Channel> list)throws IOException{
+  out.writeInt(list.size());for(Playlist.Channel c:list){out.writeUTF(c.name);out.writeUTF(c.id);out.writeUTF(c.group);out.writeUTF(c.logo);out.writeUTF(c.country);out.writeUTF(c.category);out.writeUTF(c.city);out.writeUTF(c.state);out.writeBoolean(c.geoTagged);out.writeInt(c.urls.size());for(String u:c.urls)out.writeUTF(u);out.writeInt(c.logoUrls.size());for(String u:c.logoUrls)out.writeUTF(u);}
+ }
+ int libraryCount(DataInputStream in,int max)throws IOException{int n=in.readInt();if(n<0||n>max)throw new IOException("Invalid cached count");return n;}
+ List<Playlist.Channel> readChannelList(DataInputStream in)throws IOException{
+  int n=libraryCount(in,200000);ArrayList<Playlist.Channel> list=new ArrayList<>(n);for(int i=0;i<n;i++){
+   String name=in.readUTF(),id=in.readUTF(),group=in.readUTF(),logo=in.readUTF(),country=in.readUTF(),cat=in.readUTF();
+   Playlist.Channel c=new Playlist.Channel(name,id,group,logo,country,"");c.country=country;c.category=cat;c.city=in.readUTF();c.state=in.readUTF();c.geoTagged=in.readBoolean();
+   int streams=libraryCount(in,10000);for(int j=0;j<streams;j++)c.urls.add(in.readUTF());c.logoUrls.clear();int art=libraryCount(in,10000);for(int j=0;j<art;j++)c.logoUrls.add(in.readUTF());if(!c.urls.isEmpty())list.add(c);
+  }return list;
+ }
+ List<List<Playlist.Channel>> readLibrary(String signature){
+  try(DataInputStream in=new DataInputStream(new BufferedInputStream(libraryFile(signature).openRead()))){if(in.readInt()!=1)throw new IOException("Unsupported library cache");return Arrays.asList(readChannelList(in),readChannelList(in));}catch(Exception e){return null;}
+ }
+ boolean saveLibrary(String signature,List<List<Playlist.Channel>> library){
+  android.util.AtomicFile file=libraryFile(signature);FileOutputStream raw=null;try{raw=file.startWrite();DataOutputStream out=new DataOutputStream(new BufferedOutputStream(raw));out.writeInt(1);writeChannelList(out,library.get(0));writeChannelList(out,library.get(1));out.flush();file.finishWrite(raw);return true;}catch(Exception e){if(raw!=null)file.failWrite(raw);android.util.Log.w("ToadTV","Library cache write failed",e);return false;}
+ }
+ List<List<Playlist.Channel>> processLibrary(List<Playlist.Channel> all,boolean allowMetadataDownload){
+  applyAdultMetadata(all,allowMetadataDownload);List<Playlist.Channel> accepted=new ArrayList<>(),excluded=new ArrayList<>();for(Playlist.Channel c:all){if(Playlist.realUsChannel(c))accepted.add(c);else if(!Playlist.ADULTS.equals(c.category))excluded.add(c);}return Arrays.asList(Playlist.merge(accepted),Playlist.merge(excluded));
+ }
+ boolean usableLibrary(List<List<Playlist.Channel>> library){return library!=null&&(!library.get(0).isEmpty()||!library.get(1).isEmpty());}
+ void publishLibrary(List<List<Playlist.Channel>> library,boolean clear){
+  if(!clear&&!usableLibrary(library))return;
+  originalCategories.clear();originalAccepted=library.get(0);originalRejected=library.get(1);channels=originalAccepted;rejected=originalRejected;
+  try{applyCategoryOverrides();}catch(RuntimeException e){android.util.Log.e("ToadTV","Category overrides failed",e);channels=originalAccepted;rejected=originalRejected;originalCategories.clear();}
+  loading=false;refreshGeoUi();
+ }
+ void refresh(boolean force){
+  if(refreshRunning){if(force){refreshQueued=true;Toast.makeText(this,"Refresh queued",0).show();}return;}
+  refreshRunning=true;loading=channels.isEmpty()&&rejected.isEmpty();logoFailed.clear();if(loading)updateStatus("Loading saved channels…");
+  Set<String> en=enabled();ArrayList<String> urls=new ArrayList<>();for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i))urls.add(SOURCES[i]);for(String url:customUrls())if(!urls.contains(url))urls.add(url);
+  final String signature=librarySignature(urls),attemptKey="libraryAttempt."+signature;
+  new Thread(()->{
+   ArrayList<String> errs=new ArrayList<>();boolean published=false;List<List<Playlist.Channel>> result=null;
+   try{
+    if(!force){
+     List<List<Playlist.Channel>> cached=readLibrary(signature);
+     if(usableLibrary(cached)){
+      final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed)publishLibrary(ready,false);});published=true;
+     }else{
+      // One-time migration from the previous raw M3U cache without waiting for the network.
+      ArrayList<Playlist.Channel> raw=new ArrayList<>();long oldest=System.currentTimeMillis();boolean allFresh=!urls.isEmpty();
+      for(String url:urls){File f=playlistFile(url);if(!f.exists()){allFresh=false;continue;}try{List<Playlist.Channel> rows=Playlist.parse(read(f),playlistCountry(url));if(rows.isEmpty()){allFresh=false;continue;}raw.addAll(rows);oldest=Math.min(oldest,f.lastModified());if(System.currentTimeMillis()-f.lastModified()>=LIBRARY_TTL)allFresh=false;}catch(Exception e){allFresh=false;}}
+      if(!raw.isEmpty()){cached=processLibrary(raw,false);if(usableLibrary(cached)){boolean saved=saveLibrary(signature,cached);if(saved&&allFresh)prefs.edit().putLong(attemptKey,oldest).apply();final List<List<Playlist.Channel>> ready=cached;runOnUiThread(()->{if(!destroyed)publishLibrary(ready,false);});published=true;}}
+     }
+     long last=prefs.getLong(attemptKey,0L),now=System.currentTimeMillis();
+     if(published&&last>0&&now>=last&&now-last<LIBRARY_TTL)return;
+    }
+    // Do not retry broken sources on every launch. Manual refresh always bypasses the interval.
+    prefs.edit().putLong(attemptKey,System.currentTimeMillis()).apply();
+    if(urls.isEmpty()){result=Arrays.asList(new ArrayList<Playlist.Channel>(),new ArrayList<Playlist.Channel>());saveLibrary(signature,result);return;}
+    ArrayList<Playlist.Channel> all=new ArrayList<>();
+    ExecutorService downloads=Executors.newFixedThreadPool(Math.max(1,Math.min(10,urls.size())));
+    ArrayList<Future<List<Playlist.Channel>>> jobs=new ArrayList<>();final long deadline=android.os.SystemClock.elapsedRealtime()+25000L;
+    try{
+     for(String url:urls)jobs.add(downloads.submit(()->{
+      File f=playlistFile(url);String country=playlistCountry(url);
+      if(!force&&f.exists()&&System.currentTimeMillis()-f.lastModified()<LIBRARY_TTL){try{List<Playlist.Channel> cached=Playlist.parse(read(f),country);if(!cached.isEmpty())return cached;}catch(Exception ignored){}}
+      try{String data=Playlist.download(url,25000000);List<Playlist.Channel> parsed=Playlist.parse(data,country);if(parsed.isEmpty())throw new IOException("Empty playlist");try{write(f,data);}catch(Exception ignored){}return parsed;}
+      catch(Exception e){synchronized(errs){errs.add(Playlist.redact(url));}if(f.exists())return Playlist.parse(read(f),country);return Collections.emptyList();}
+     }));
+     for(int i=0;i<jobs.size();i++){try{all.addAll(jobs.get(i).get(Math.max(0,deadline-android.os.SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS));}catch(Exception e){jobs.get(i).cancel(true);String url=urls.get(i);synchronized(errs){errs.add(Playlist.redact(url));}File f=playlistFile(url);try{if(f.exists())all.addAll(Playlist.parse(read(f),playlistCountry(url)));}catch(Exception ignored){}}}
+    }finally{downloads.shutdownNow();}
+    result=processLibrary(all,true);
+    // Preserve a usable snapshot when some sources fail rather than replacing it with an incomplete library.
+    boolean partial; synchronized(errs){partial=!errs.isEmpty();}
+    if(usableLibrary(result)&&(!published||!partial)){saveLibrary(signature,result);}else if(published&&partial){result=null;}
+   }catch(Exception e){android.util.Log.e("ToadTV","Library refresh failed",e);synchronized(errs){errs.add("Library refresh failed");}}
+   finally{
+    final List<List<Playlist.Channel>> ready=result;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}
+    runOnUiThread(()->{if(destroyed)return;loading=false;refreshRunning=false;failures=errors;if(ready!=null)publishLibrary(ready,urls.isEmpty());else refreshGeoUi();
+     if(refreshQueued){refreshQueued=false;refresh(true);return;}
+     if(channels.isEmpty()&&rejected.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");
+     else if(playing)latestStatus=channels.size()+" channels";
+     handler.postDelayed(()->{if(!destroyed&&!refreshRunning)scanGeoChannels(false);},1500);loadGuide();
+    });
+   }
+  }).start();
+ }
  static final String DEFAULT_GUIDE="https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz";
  String guideStatus="Not loaded"; TextView playerGuide;
  String guideFor(Playlist.Channel c){String v=guide.get(Guide.key(c.id.split("@",2)[0]));if(v==null)v=guide.get(Guide.key(GeoAvailability.clean(c.name).replaceAll("(?i)\\b(?:ABC|CBS|FOX|NBC)\\s+","").replaceAll("\\([^)]*\\)","").trim()));if(v==null)v=guide.get(Guide.key(c.name));return v;}
