@@ -4232,7 +4232,7 @@ public final class Playlist {
  private static final Pattern RESOLUTION=Pattern.compile("(?i)(?<![a-z0-9])"+RESOLUTION_TOKEN+"(?![a-z0-9])");
  private static final Pattern ATTACHED_NUMERIC=Pattern.compile("(?i)(?<=[a-z])"+HEIGHTS+"[pi](?:24|25|30|50|60|120)?(?:fps)?(?![a-z0-9])");
  private static final Pattern BARE_QUALITY=Pattern.compile("(?i)[\\[(]\\s*("+HEIGHTS+")\\s*[\\])]|(?:\\s+|[-_|:])("+HEIGHTS+")\\s*$");
- private static final Pattern TRAILING_FORMAT=Pattern.compile("(?<=[a-z0-9])(?:FHD|UHD|QHD|HD|SD|4K|8K)$");
+ private static final Pattern TRAILING_FORMAT=Pattern.compile("(?<=[a-zA-Z0-9]{4})(?:FHD|UHD|QHD|HD|SD|4K|8K)$");
  private static final Pattern FPS_LABEL=Pattern.compile("(?i)\\b(?:24|25|30|50|60|120)\\s*fps\\b");
  private static final Pattern EMPTY_BRACKETS=Pattern.compile("\\(\\s*\\)|\\[\\s*\\]|\\{\\s*\\}");
  private static final Pattern CLEAN_SPACES=Pattern.compile("\\s{2,}");
