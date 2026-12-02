@@ -183,6 +183,19 @@ public final class Playlist {
   for(String value:new String[]{c.id,c.name}){Matcher matcher=CALL_SIGN.matcher(value);while(matcher.find()){String market=STATION_MARKETS.get(matcher.group(1).toUpperCase(Locale.ROOT));if(market!=null)return market;}}
   return namedMarket(c.name+" "+c.group);
  }
+ // Alphabetical by full state name (not postal abbreviation); DC is included.
+ private static final Map<String,Integer> STATE_ORDER=stateOrder();
+ private static Map<String,Integer> stateOrder(){Map<String,Integer> order=new HashMap<>();String[] codes="AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");for(int i=0;i<codes.length;i++)order.put(codes[i],i);return order;}
+ public static boolean localCategory(String category){return category!=null&&category.endsWith("Local Networks");}
+ private static String[] sortLocation(Channel c){
+  String state=c.state==null?"":c.state.trim().toUpperCase(Locale.ROOT).replaceFirst("^US-",""),city=c.city==null?"":c.city.trim();
+  if(!STATE_ORDER.containsKey(state)||city.isEmpty()){String market=stationMarket(c);int comma=market.lastIndexOf(", ");if(comma>=0){String fallback=market.substring(comma+2);if(!STATE_ORDER.containsKey(state)){state=fallback;if(city.isEmpty())city=market.substring(0,comma);}else if(state.equals(fallback)&&city.isEmpty())city=market.substring(0,comma);}}
+  return new String[]{state,city};
+ }
+ public static void sortLocalChannels(List<Channel> channels){
+  Map<Channel,String[]> locations=new IdentityHashMap<>();for(Channel c:channels)locations.put(c,sortLocation(c));
+  Collections.sort(channels,(a,b)->{String[] x=locations.get(a),y=locations.get(b);int ar=STATE_ORDER.containsKey(x[0])?STATE_ORDER.get(x[0]):Integer.MAX_VALUE,br=STATE_ORDER.containsKey(y[0])?STATE_ORDER.get(y[0]):Integer.MAX_VALUE;int cmp=Integer.compare(ar,br);if(cmp!=0)return cmp;if(ar!=Integer.MAX_VALUE){if(x[1].isEmpty()!=y[1].isEmpty())return x[1].isEmpty()?1:-1;cmp=x[1].compareToIgnoreCase(y[1]);if(cmp!=0)return cmp;}cmp=a.name.compareToIgnoreCase(b.name);return cmp!=0?cmp:a.key().compareToIgnoreCase(b.key());});
+ }
  public static String localName(Channel c,String name){
   if(!c.category.endsWith("Local Networks"))return name;
   String location=c.city.isEmpty()||c.state.isEmpty()?stationMarket(c):c.city+", "+c.state;
