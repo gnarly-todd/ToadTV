@@ -162,3 +162,7 @@ Use Android XML pull parser for guide parsing, reject document type declarations
 
 ### 0.2.25
 Publish guide results incrementally, reuse timestamp parsers, and add a read-only Filtered category for rejected non-adult playlist entries.
+
+
+### Channel management backups (v0.2.69+)
+Open **Settings → Categories → Export channel management** to export a versioned JSON file of saved category moves, custom channel titles, and city/state overrides. Use **Import channel management** on the other device. Merge overwrites only fields present in the backup; Replace all removes existing channel overrides before importing. Unmatched channel IDs are retained for future playlist loads. Playlist URLs, favorites, parental PINs, and other settings are not included. On Fire TV devices without a document picker, use the app's local backup folder (the export dialog displays the path); copy the JSON between devices with a file manager or ADB. The import reloads the cached library when available, without requiring a fresh download.

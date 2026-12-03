@@ -585,9 +585,9 @@ public class MainActivity extends Activity {
   managementIo.execute(()->{try(InputStream input=uri!=null?getContentResolver().openInputStream(uri):new FileInputStream(file)){
    Map<String,Map<String,String>> rows=decodeManagement(input);Map<String,String> changes=ChannelManagement.flatten(rows);
    runOnUiThread(()->{managementIoBusy=false;if(destroyed)return;
-    new AlertDialog.Builder(this).setTitle("Import "+rows.size()+" edited channels").setMessage("Merge: add these changes and overwrite matching fields only.\n\nReplace: remove all existing channel-management edits and use this backup instead.\n\nPlaylist sources, favorites, passwords and parental PIN remain unchanged. Edits for missing channels are kept for future loads.").setItems(new String[]{"Merge changes (recommended)","Replace all channel edits"},(d,i)->{
-     if(i==0)applyManagementImport(changes,false,rows.size());else new AlertDialog.Builder(this).setTitle("Replace all channel edits?").setMessage("This removes saved category, title and location changes that are not in this file. Other settings stay intact.").setPositiveButton("Replace",(x,y)->applyManagementImport(changes,true,rows.size())).setNegativeButton("Cancel",null).show();
-    }).setNegativeButton("Cancel",null).show();
+    // Use explicit buttons instead of setMessage + setItems; old Fire OS AlertDialog
+    // implementations may hide the item list when a message is also present.
+    new AlertDialog.Builder(this).setTitle("Import "+rows.size()+" edited channels").setMessage("Merge: add these changes and overwrite matching fields only.\n\nReplace: remove all existing channel-management edits and use this backup instead.\n\nPlaylist sources, favorites, passwords and parental PIN remain unchanged. Edits for missing channels are kept for future loads.").setPositiveButton("Merge",(d,i)->applyManagementImport(changes,false,rows.size())).setNeutralButton("Replace all",(d,i)->new AlertDialog.Builder(this).setTitle("Replace all channel edits?").setMessage("This removes saved category, title and location changes that are not in this file. Other settings stay intact.").setPositiveButton("Replace",(x,y)->applyManagementImport(changes,true,rows.size())).setNegativeButton("Cancel",null).show()).setNegativeButton("Cancel",null).show();
    });
   }catch(Exception e){managementError("Import failed",e);}});
  }
@@ -831,7 +831,7 @@ public class MainActivity extends Activity {
    else{if(!refreshQueued)queuedRetry=retryUrl;else if(!java.util.Objects.equals(queuedRetry,retryUrl))queuedRetry=null;refreshQueued=true;Toast.makeText(this,"Full refresh will start after the current check",0).show();}
    updateRefreshUi();
   }return;}
-  final boolean managementOnly=managementReloadPending&&!force;managementReloadPending=false;
+  final boolean managementRequested=managementReloadPending;final boolean managementOnly=managementRequested&&!force;managementReloadPending=false;
   refreshRunning=true;activeRefreshForce=force;activeRefreshRetry=retryUrl;activeRefreshSignature=signature;loading=channels.isEmpty()&&rejected.isEmpty();logoFailed.clear();
   final long refreshStarted=android.os.SystemClock.elapsedRealtime();final boolean havePublishedLibrary=!configChanged&&publishedCustomUrls!=null&&publishedPublicSources!=null&&!channels.isEmpty();
   refreshPhase=managementOnly?"Applying imported channel edits…":force?"Starting playlist refresh…":"Loading saved channels…";pendingPlaylists.clear();pendingPlaylists.addAll(urls);playlistTotal=urls.size();playlistDone=0;if(loading)latestStatus="Loading saved channels…";updateRefreshUi();
@@ -842,7 +842,7 @@ public class MainActivity extends Activity {
   new Thread(()->{
    ArrayList<String> errs=new ArrayList<>();Map<String,SourceResult> sourceResults=new LinkedHashMap<>();boolean published=false;List<List<Playlist.Channel>> result=null;
    try{
-    if(!force||configChanged||!havePublishedLibrary){
+    if(!force||configChanged||!havePublishedLibrary||managementRequested){
      List<List<Playlist.Channel>> cached=readLibrary(signature);
      if(usableLibrary(cached)){
       final PreparedLibrary ready=prepareLibrary(cached);runOnUiThread(()->{if(!destroyed&&customSnapshot.equals(activeCustomUrls())&&en.equals(enabled())&&publishPreparedLibrary(ready,false)){publishedCustomUrls=new ArrayList<>(customSnapshot);publishedPublicSources=new HashSet<>(en);}});published=true;
@@ -892,7 +892,7 @@ public class MainActivity extends Activity {
    finally{
     PreparedLibrary prepared=null;try{if(result==null&&configChanged)result=readLibrary(signature);if(result!=null)prepared=prepareLibrary(result);}catch(RuntimeException e){android.util.Log.e("ToadTV","Library preparation failed",e);errs.add("Library refresh failed");}final PreparedLibrary ready=prepared;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}final int checkedSources=sourceResults.size();int failuresCount=0;for(SourceResult source:sourceResults.values())if(source.failed)failuresCount++;final int failedSources=failuresCount;sourceResults.clear();
     runOnUiThread(()->{if(destroyed)return;loading=false;refreshRunning=false;playlistRefreshBusy=false;refreshPhase="";pendingPlaylists.clear();playlistTotal=0;playlistDone=0;if(!customSnapshot.equals(activeCustomUrls())||!en.equals(enabled())){refreshQueued=false;queuedRetry=null;refresh(true);return;}failures=errors;if(checkedSources==0&&failures.isEmpty())for(String url:urls)if(prefs.getBoolean(playlistResultKey(url)+".failed",false))failures.add(sourceLabel(url)+": "+playlistStatus(url));boolean customChanged=(publishedCustomUrls!=null&&!publishedCustomUrls.equals(customSnapshot))||(publishedPublicSources!=null&&!publishedPublicSources.equals(en));boolean applied=ready!=null&&publishPreparedLibrary(ready,urls.isEmpty()||customChanged);if(applied){publishedCustomUrls=new ArrayList<>(customSnapshot);publishedPublicSources=new HashSet<>(en);}else refreshGeoUi();
-     if((force||managementOnly)&&!playing&&!browsingCategories&&list!=null)requestManualListRefresh();
+     if((force||managementRequested)&&!playing&&!browsingCategories&&list!=null)requestManualListRefresh();
      int checked=checkedSources;int failedCount=failedSources;long seconds=(android.os.SystemClock.elapsedRealtime()-refreshStarted)/1000;lastRefreshResult=checked==0&&errors.isEmpty()?"Saved channels loaded":errors.contains("Library refresh failed")?"Refresh incomplete • saved channels retained":"Last refresh: "+checked+" playlists • "+failedCount+" failed • "+seconds+"s";prefs.edit().putLong("lastPlaylistRefresh",System.currentTimeMillis()).apply();updateRefreshUi();if(force)Toast.makeText(this,lastRefreshResult,Toast.LENGTH_LONG).show();android.util.Log.i("ToadTVPerf",lastRefreshResult);
      if(refreshQueued){refreshQueued=false;String next=queuedRetry;queuedRetry=null;refresh(true,next);return;}
      if(managementReloadPending){refresh(false);return;}
