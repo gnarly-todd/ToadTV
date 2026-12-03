@@ -57,10 +57,11 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "ToadTV_v$version.apk"
           echo "name=ToadTV-v$version" >> "$GITHUB_OUTPUT"
           echo "path=ToadTV_v$version.apk" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - name: Upload signed APK directly
+        uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.version.outputs.name }}
           path: ${{ steps.version.outputs.path }}
+          archive: false
           if-no-files-found: error
       - name: Remove signing key
         if: always()
