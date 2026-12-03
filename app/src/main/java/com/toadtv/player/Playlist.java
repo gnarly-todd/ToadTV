@@ -4149,6 +4149,11 @@ public final class Playlist {
   if(localCategory(category)){sortLocalChannels(channels);return;}
   Map<Channel,String> names=new IdentityHashMap<>();for(Channel c:channels)names.put(c,channelName(c));Collections.sort(channels,(a,b)->{int cmp=names.get(a).compareToIgnoreCase(names.get(b));return cmp!=0?cmp:a.key().compareToIgnoreCase(b.key());});
  }
+ public static int compareChannels(Channel a,Channel b,String category){
+  if(localCategory(category)){String[] x=channelLocation(a),y=channelLocation(b);int ar=STATE_ORDER.getOrDefault(x[0],Integer.MAX_VALUE),br=STATE_ORDER.getOrDefault(y[0],Integer.MAX_VALUE);int cmp=Integer.compare(ar,br);if(cmp!=0)return cmp;if(ar!=Integer.MAX_VALUE){if(x[1].isEmpty()!=y[1].isEmpty())return x[1].isEmpty()?1:-1;cmp=x[1].compareToIgnoreCase(y[1]);if(cmp!=0)return cmp;}}
+  int cmp=channelName(a).compareToIgnoreCase(channelName(b));return cmp!=0?cmp:a.key().compareToIgnoreCase(b.key());
+ }
+ public static void insertSorted(List<Channel> rows,Channel channel,String category){int index=Collections.binarySearch(rows,channel,(a,b)->compareChannels(a,b,category));rows.add(index<0?-index-1:index,channel);}
  public static String channelName(Channel c){return withoutResolution(c.customName.isEmpty()?c.name:c.customName);}
  public static String localName(Channel c,String name){
   if(!c.customName.isEmpty())name=c.customName;name=withoutResolution(name);
