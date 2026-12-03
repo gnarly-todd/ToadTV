@@ -66,18 +66,64 @@ public class MainActivity extends Activity {
  }
  void setupSearch(EditText field){field.setSingleLine(true);field.setTextColor(FG);field.setHintTextColor(MUTED);field.setTextSize(16);field.setPadding(dp(14),dp(8),dp(14),dp(8));field.setBackground(interactive(CARD,false));field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);}
  void home(){
-  cancelCategoryBack();handler.removeCallbacks(refreshAfterScroll);handler.removeCallbacks(resumeScanAfterScroll);listScrolling=false;scrollingScanPause=false;adultsUnlocked=false;playing=false;browsingCategories=true;onlyFav=false;globalSearch=false;query="";selected=0;selectedChannelKey=null;list=null;search=null;shown=Collections.emptyList();emptyMessage=null;rowDetails.clear();
+  final long homeStart=android.os.SystemClock.uptimeMillis();cancelCategoryCountJob();cancelCategoryBack();handler.removeCallbacks(refreshAfterScroll);handler.removeCallbacks(resumeScanAfterScroll);listScrolling=false;scrollingScanPause=false;adultsUnlocked=false;playing=false;browsingCategories=true;onlyFav=false;globalSearch=false;query="";selected=0;selectedChannelKey=null;list=null;search=null;shown=Collections.emptyList();emptyMessage=null;rowDetails.clear();
   root=column();setContentView(root);nav("Home");root.addView(heading("Browse by category",24));status=secondary(latestStatus.isEmpty()?"Loading channel library…":latestStatus,13);root.addView(status);
   categoryGrid=new GridView(this);categoryGrid.setNumColumns(categoryColumns());categoryGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);categoryGrid.setHorizontalSpacing(dp(9));categoryGrid.setVerticalSpacing(dp(9));categoryGrid.setPadding(dp(3),dp(5),dp(3),dp(5));categoryGrid.setClipToPadding(false);categoryGrid.setSelector(new android.graphics.drawable.ColorDrawable(0));
   categoryAdapter=new CategoryAdapter();categoryGrid.setAdapter(categoryAdapter);root.addView(categoryGrid,new LinearLayout.LayoutParams(-1,0,1));
-  categoryGrid.setOnItemClickListener((p,v,pos,id)->{categoryPosition=pos;openChannels((String)categoryAdapter.getItem(pos),false,false);});
-  root.addView(secondary("Select a category  •  Browse live TV",12));filter();categoryGrid.requestFocus();if(categoryAdapter.getCount()>0)categoryGrid.setSelection(Math.min(categoryPosition,categoryAdapter.getCount()-1));resumeCategoryBackground();
+  categoryGrid.setOnItemClickListener((p,v,pos,id)->{if(p!=categoryGrid||categoryAdapter==null||pos<0||pos>=categoryAdapter.getCount())return;categoryPosition=pos;openChannels((String)categoryAdapter.getItem(pos),false,false);});
+  root.addView(secondary("Select a category  •  Browse live TV",12));updateCategoryStatus();categoryGrid.requestFocus();if(categoryAdapter.getCount()>0)categoryGrid.setSelection(Math.min(categoryPosition,categoryAdapter.getCount()-1));resumeCategoryBackground();requestCategoryCountRefresh(350);android.util.Log.i("ToadTVPerf","Home setup "+(android.os.SystemClock.uptimeMillis()-homeStart)+" ms");
  }
  int categoryColumns(){int width=getResources().getConfiguration().screenWidthDp;return width>=640?3:2;}
+ // Category counts are a presentation cache, never the source of channel membership.
+ final Map<String,Integer> cachedCategoryCounts=new HashMap<>();
+ int cachedVisibleCount=-1;
+ Runnable categoryCountJob;
+ boolean categoryCountsDirty=false;
+ void cancelCategoryCountJob(){if(categoryCountJob!=null){handler.removeCallbacks(categoryCountJob);categoryCountJob=null;}}
+ void updateCategoryStatus(){if(!browsingCategories||categoryAdapter==null||loading)return;String count=cachedVisibleCount<0?"Channels ready":cachedVisibleCount+" channels";updateStatus(count+"  •  "+categoryAdapter.getCount()+" categories"+(geoPending>0?"  •  Checking stream availability ("+geoPending+")":"")+(failures.isEmpty()?"":"  •  "+failures.size()+" source(s) unavailable"));}
+ void requestCategoryCountRefresh(long delay){
+  if(destroyed||!browsingCategories||categoryAdapter==null)return;
+  categoryCountsDirty=true;if(categoryCountJob!=null)return;
+  final CategoryAdapter target=categoryAdapter;
+  final List<Playlist.Channel> library=channels,filtered=rejected;
+  final Map<String,List<Playlist.Channel>> custom=customChannels;
+  final Map<String,Integer> result=new HashMap<>();
+  final List<String> customKeys=new ArrayList<>();
+  final Set<String> enabledKeys=new HashSet<>();
+  for(String key:categoryKeys())if(categoryEnabled(key)){enabledKeys.add(key);if(isCustomCategory(key))customKeys.add(key);}
+  final long start=android.os.SystemClock.uptimeMillis();
+  categoryCountsDirty=false;
+  categoryCountJob=new Runnable(){int cursor=0,customIndex=0,customCursor=0,total=0,uhd=0;boolean valid(){return !destroyed&&browsingCategories&&categoryAdapter==target&&categoryCountJob==this;}
+   @Override public void run(){
+    if(!valid())return;
+    if(channels!=library||rejected!=filtered||customChannels!=custom){categoryCountJob=null;requestCategoryCountRefresh(100);return;}
+    long deadline=android.os.SystemClock.uptimeMillis()+6;int rows=0;
+    while(cursor<library.size()&&rows<96&&android.os.SystemClock.uptimeMillis()<deadline){
+     Playlist.Channel c=library.get(cursor++);rows++;if(c==null)continue;
+     if(enabledKeys.contains(c.category)&&!streamUnavailable(c)){result.put(c.category,result.getOrDefault(c.category,0)+1);if(!Playlist.ADULTS.equals(c.category))total++;}
+     if(enabledKeys.contains(Playlist.UHD)&&uhdChannel(c))uhd++;
+    }
+    while(cursor>=library.size()&&customIndex<customKeys.size()&&rows<96&&android.os.SystemClock.uptimeMillis()<deadline){
+     String key=customKeys.get(customIndex);List<Playlist.Channel> list=custom.get(key);
+     if(list==null||customCursor>=list.size()){customIndex++;customCursor=0;continue;}
+     Playlist.Channel c=list.get(customCursor++);rows++;if(c!=null&&!streamUnavailable(c))result.put(key,result.getOrDefault(key,0)+1);
+    }
+    if(cursor<library.size()||customIndex<customKeys.size()){handler.postDelayed(this,16);return;}
+    result.put("Filtered",filtered.size());result.put(Playlist.UHD,uhd);
+    for(String key:enabledKeys)result.putIfAbsent(key,0);
+    cachedCategoryCounts.clear();cachedCategoryCounts.putAll(result);cachedVisibleCount=total;
+    categoryCountJob=null;target.applyCounts();updateCategoryStatus();
+    android.util.Log.i("ToadTVPerf","Category counts finished in "+(android.os.SystemClock.uptimeMillis()-start)+" ms");
+    if(categoryCountsDirty)requestCategoryCountRefresh(500);
+   }
+  };handler.postDelayed(categoryCountJob,delay);
+ }
  class CategoryAdapter extends BaseAdapter {
   final Map<String,Integer> counts=new HashMap<>();final ArrayList<String> visible=new ArrayList<>();
-  void updateCounts(){counts.clear();for(Playlist.Channel c:channels){if(!categoryEnabled(c.category)||streamUnavailable(c))continue;counts.put(c.category,counts.getOrDefault(c.category,0)+1);}counts.put("Filtered",rejected.size());int uhd=0;for(Playlist.Channel c:channels)if(uhdChannel(c))uhd++;counts.put(Playlist.UHD,uhd);
-   for(String url:activeCustomUrls()){String key=customCategoryKey(url);int n=0;for(Playlist.Channel c:customRows(key))if(!streamUnavailable(c))n++;counts.put(key,n);}visible.clear();for(String key:categoryKeys())if(categoryEnabled(key))visible.add(key);notifyDataSetChanged();}
+  CategoryAdapter(){counts.putAll(cachedCategoryCounts);for(String key:categoryKeys())if(categoryEnabled(key))visible.add(key);}
+  void applyCounts(){counts.clear();counts.putAll(cachedCategoryCounts);ArrayList<String> keys=new ArrayList<>();for(String key:categoryKeys())if(categoryEnabled(key))keys.add(key);if(!keys.equals(visible)){visible.clear();visible.addAll(keys);notifyDataSetChanged();}else if(categoryGrid!=null&&categoryGrid.getAdapter()==this){int first=categoryGrid.getFirstVisiblePosition();for(int i=0;i<categoryGrid.getChildCount();i++){int pos=first+i;if(pos<0||pos>=visible.size())continue;View v=categoryGrid.getChildAt(i);Object tag=v==null?null:v.getTag();if(tag instanceof Object[]&&((Object[])tag).length==3){TextView count=(TextView)((Object[])tag)[2];String label=countLabel(visible.get(pos));if(!label.contentEquals(count.getText()))count.setText(label);}}}}
+  String countLabel(String key){if(Playlist.ADULTS.equals(key)&&!adultsUnlocked)return "PIN protected";if(loading&&channels.isEmpty())return "Loading…";if(!counts.containsKey(key))return "Counting…";int n=counts.get(key);return n+(n==1?" channel":" channels");}
+  void updateCounts(){requestCategoryCountRefresh(100);}
   @Override public int getCount(){return visible.size();}
   @Override public Object getItem(int position){return visible.get(position);}
   @Override public long getItemId(int position){return visible.get(position).hashCode();}
@@ -90,7 +136,7 @@ public class MainActivity extends Activity {
     name=heading("",15);name.setPadding(0,0,0,dp(3));name.setMaxLines(3);labels.addView(name);count=secondary("",12);count.setPadding(0,0,0,0);labels.addView(count);tile.setTag(new Object[]{glyph,name,count});
    }else{tile=(LinearLayout)convertView;Object[] views=(Object[])tile.getTag();glyph=(ImageView)views[0];name=(TextView)views[1];count=(TextView)views[2];}
    String key=visible.get(position);int art=isCustomCategory(key)?19:LogoArt.index(key);if(art==17)art=15;glyph.setImageDrawable(new LogoArt(art,LogoArt.tone(art)));int n=counts.getOrDefault(key,0);
-   tile.setBackground(interactive(Playlist.ADULTS.equals(key)?0xff332333:CARD,false));name.setText(categoryTitle(key));count.setText(Playlist.ADULTS.equals(key)&&!adultsUnlocked?"PIN protected":loading&&channels.isEmpty()?"Loading…":n+(n==1?" channel":" channels"));return tile;
+   tile.setBackground(interactive(Playlist.ADULTS.equals(key)?0xff332333:CARD,false));name.setText(categoryTitle(key));count.setText(countLabel(key));return tile;
   }
  }
  android.graphics.drawable.GradientDrawable tileBackground(int color,int stroke){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(11));d.setStroke(dp(2),stroke);return d;}
@@ -98,7 +144,7 @@ public class MainActivity extends Activity {
   if(!Playlist.ADULTS.equals(name))adultsUnlocked=false;if(Playlist.ADULTS.equals(name)&&!adultsUnlocked){adultPin(()->openChannels(name,favoritesOnly,searchAll));return;}if(name!=null)category=name;browsingCategories=false;onlyFav=favoritesOnly;globalSearch=searchAll;query="";selected=0;selectedChannelKey=null;channelScreen();
  }
  void channelScreen(){
-  pauseCategoryBackground();perfPhase("category-open");cancelCategoryBack();handler.removeCallbacks(refreshAfterScroll);handler.removeCallbacks(resumeScanAfterScroll);listScrolling=false;scrollingScanPause=false;playing=false;browsingCategories=false;categoryGrid=null;categoryAdapter=null;list=null;root=column();setContentView(root);nav(onlyFav?"Favorites":globalSearch?"Search":"Home");
+  cancelCategoryCountJob();pauseCategoryBackground();perfPhase("category-open");cancelCategoryBack();handler.removeCallbacks(refreshAfterScroll);handler.removeCallbacks(resumeScanAfterScroll);listScrolling=false;scrollingScanPause=false;playing=false;browsingCategories=false;categoryGrid=null;categoryAdapter=null;list=null;root=column();setContentView(root);nav(onlyFav?"Favorites":globalSearch?"Search":"Home");
   root.setClipChildren(true);root.setClipToPadding(true);root.addView(heading(onlyFav?"Favorites":globalSearch?"Search all channels":categoryTitle(category),24));status=secondary(latestStatus,13);status.setSingleLine(true);status.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(status);
   search=new EditText(this);setupSearch(search);search.setId(View.generateViewId());search.setFocusable(true);search.setFocusableInTouchMode(true);search.setHint(globalSearch?"Search all channels":"Search "+(onlyFav?"favorites":categoryTitle(category)));search.setText(query);
   search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){query=s.toString();selected=0;selectedChannelKey=null;filter();}public void afterTextChanged(Editable e){}});root.addView(search);
@@ -227,7 +273,7 @@ public class MainActivity extends Activity {
  boolean networkValidated(){try{android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);android.net.Network network=cm.getActiveNetwork();android.net.NetworkCapabilities caps=network==null?null:cm.getNetworkCapabilities(network);if(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))return true;}catch(Exception ignored){}return networkConnected()&&System.currentTimeMillis()-recentHealthyAt<30000L;}
  void playbackFailed(String url){if(networkValidated())recordPlaybackGeo(url,GeoAvailability.State.OFFLINE);}
  final Map<String,List<Playlist.Channel>> categoryIndex=new HashMap<>();
- void filter(){if(playing)return;if(browsingCategories){if(categoryAdapter!=null)categoryAdapter.updateCounts();if(!loading)updateStatus(visibleChannelCount()+" channels  •  "+(categoryAdapter==null?0:categoryAdapter.getCount())+" categories"+(geoPending>0?"  •  Checking stream availability ("+geoPending+")":"")+(failures.isEmpty()?"":"  •  "+failures.size()+" source(s) unavailable"));return;}if(list==null)return;boolean filteredView="Filtered".equals(category)&&!onlyFav&&!globalSearch;boolean uhdView=Playlist.UHD.equals(category)&&!onlyFav&&!globalSearch;boolean customView=isCustomCategory(category)&&!onlyFav&&!globalSearch;long started=android.os.SystemClock.elapsedRealtime();ArrayList<Playlist.Channel> nextRows=new ArrayList<>();String q=query.trim().toLowerCase(Locale.ROOT);for(Playlist.Channel c:(customView?(categoryEnabled(category)?customRows(category):Collections.<Playlist.Channel>emptyList()):filteredView?rejected:onlyFav||globalSearch||uhdView?channels:categoryIndex.getOrDefault(category,Collections.emptyList()))){if(c==null||c.urls==null||c.urls.isEmpty()||Playlist.ADULTS.equals(c.category)&&filteredView)continue;if(!onlyFav&&!globalSearch&&!filteredView&&!uhdView&&!customView&&!category.equals(c.category))continue;if(customView){if(streamUnavailable(c))continue;}else if(uhdView){if(!uhdChannel(c))continue;}else if(!filteredView&&hidden(c))continue;if(Playlist.ADULTS.equals(c.category)&&(onlyFav||globalSearch))continue;if(globalSearch&&q.isEmpty())continue;if(onlyFav&&!favorites.contains(c.key()))continue;if(!q.isEmpty()&&!(displayName(c)+" "+c.name+" "+c.group+" "+c.category).toLowerCase(Locale.ROOT).contains(q))continue;nextRows.add(c);}if(uhdView)Playlist.sortChannels(nextRows,category);shown=Collections.unmodifiableList(nextRows);if(list.getAdapter() instanceof ChannelAdapter&&((ChannelAdapter)list.getAdapter()).items.equals(shown)){if(!listMoving())refreshVisibleChannelRows();}else{list.setAdapter(new ChannelAdapter(shown));}long elapsed=android.os.SystemClock.elapsedRealtime()-started;if(elapsed>32)android.util.Log.w("ToadTVPerf","Filter "+shown.size()+" rows in "+elapsed+" ms");if(emptyMessage!=null){emptyMessage.setVisibility(shown.isEmpty()?View.VISIBLE:View.GONE);emptyMessage.setText(loading?"Loading channels…":globalSearch&&q.isEmpty()?"Enter a channel name to search the library.":onlyFav&&q.isEmpty()?"No favorites yet. Hold Select on a channel for options.":customView&&q.isEmpty()?"No available streams in this playlist. Check Settings > Playlist load status.":uhdView&&q.isEmpty()?"No 4K streams detected yet. Stream checks and playback discover UHD sources.":q.isEmpty()&&!onlyFav&&!globalSearch?"No available channels in this category. Refresh playlists or check again after stream checks finish.":"No matching channels. Try a different search or refresh the playlists.");}if(!loading)updateStatus(shown.size()+" channels shown"+(geoPending>0?"  •  Checking stream availability ("+geoPending+")":"")+(failures.isEmpty()?"":"  •  "+failures.size()+" source(s) unavailable"));}
+ void filter(){if(playing)return;if(browsingCategories){if(categoryAdapter!=null){categoryAdapter.applyCounts();categoryAdapter.updateCounts();updateCategoryStatus();}return;}if(list==null)return;boolean filteredView="Filtered".equals(category)&&!onlyFav&&!globalSearch;boolean uhdView=Playlist.UHD.equals(category)&&!onlyFav&&!globalSearch;boolean customView=isCustomCategory(category)&&!onlyFav&&!globalSearch;long started=android.os.SystemClock.elapsedRealtime();ArrayList<Playlist.Channel> nextRows=new ArrayList<>();String q=query.trim().toLowerCase(Locale.ROOT);for(Playlist.Channel c:(customView?(categoryEnabled(category)?customRows(category):Collections.<Playlist.Channel>emptyList()):filteredView?rejected:onlyFav||globalSearch||uhdView?channels:categoryIndex.getOrDefault(category,Collections.emptyList()))){if(c==null||c.urls==null||c.urls.isEmpty()||Playlist.ADULTS.equals(c.category)&&filteredView)continue;if(!onlyFav&&!globalSearch&&!filteredView&&!uhdView&&!customView&&!category.equals(c.category))continue;if(customView){if(streamUnavailable(c))continue;}else if(uhdView){if(!uhdChannel(c))continue;}else if(!filteredView&&hidden(c))continue;if(Playlist.ADULTS.equals(c.category)&&(onlyFav||globalSearch))continue;if(globalSearch&&q.isEmpty())continue;if(onlyFav&&!favorites.contains(c.key()))continue;if(!q.isEmpty()&&!(displayName(c)+" "+c.name+" "+c.group+" "+c.category).toLowerCase(Locale.ROOT).contains(q))continue;nextRows.add(c);}if(uhdView)Playlist.sortChannels(nextRows,category);shown=Collections.unmodifiableList(nextRows);if(list.getAdapter() instanceof ChannelAdapter&&((ChannelAdapter)list.getAdapter()).items.equals(shown)){if(!listMoving())refreshVisibleChannelRows();}else{list.setAdapter(new ChannelAdapter(shown));}long elapsed=android.os.SystemClock.elapsedRealtime()-started;if(elapsed>32)android.util.Log.w("ToadTVPerf","Filter "+shown.size()+" rows in "+elapsed+" ms");if(emptyMessage!=null){emptyMessage.setVisibility(shown.isEmpty()?View.VISIBLE:View.GONE);emptyMessage.setText(loading?"Loading channels…":globalSearch&&q.isEmpty()?"Enter a channel name to search the library.":onlyFav&&q.isEmpty()?"No favorites yet. Hold Select on a channel for options.":customView&&q.isEmpty()?"No available streams in this playlist. Check Settings > Playlist load status.":uhdView&&q.isEmpty()?"No 4K streams detected yet. Stream checks and playback discover UHD sources.":q.isEmpty()&&!onlyFav&&!globalSearch?"No available channels in this category. Refresh playlists or check again after stream checks finish.":"No matching channels. Try a different search or refresh the playlists.");}if(!loading)updateStatus(shown.size()+" channels shown"+(geoPending>0?"  •  Checking stream availability ("+geoPending+")":"")+(failures.isEmpty()?"":"  •  "+failures.size()+" source(s) unavailable"));}
  final Map<Playlist.Channel,String> rowDetails=new IdentityHashMap<>();
  android.graphics.drawable.Drawable channelSelectionDrawable(){
   android.graphics.drawable.StateListDrawable selector=new android.graphics.drawable.StateListDrawable();
@@ -625,7 +671,7 @@ public class MainActivity extends Activity {
   updateScanKeepAwake();
  }
  void resumeCategoryBackground(){
-  categoryBackgroundPaused=false;updateScanKeepAwake();if(geoPending>0){handler.removeCallbacks(drainScanResults);handler.postDelayed(drainScanResults,500);}
+  categoryBackgroundPaused=false;updateScanKeepAwake();if(geoPending>0){handler.removeCallbacks(drainScanResults);handler.postDelayed(drainScanResults,1200);}
   scheduleBackgroundJobs();
  }
  TextView guideSettingStatus;
@@ -718,7 +764,7 @@ public class MainActivity extends Activity {
    boolean valid=categoryBackActive()&&categoryBackView==list&&!event.isCanceled()&&hasWindowFocus();
    boolean held=categoryBackHeld||event.getEventTime()-categoryBackDownTime>=CATEGORY_BACK_HOLD_MS;
    boolean alreadyFocused=categoryBackHeld;cancelCategoryBack();
-   if(valid){if(held){if(!alreadyFocused)focusChannelSearch();}else home();}
+   if(valid){if(held){if(!alreadyFocused)focusChannelSearch();}else{android.util.Log.i("ToadTVPerf","Back release dispatch delay "+(android.os.SystemClock.uptimeMillis()-event.getEventTime())+" ms");home();}}
    return true;
   }
   return false;
@@ -800,5 +846,5 @@ public class MainActivity extends Activity {
  @Override protected void onStart(){super.onStart();healthPaused=false;if(!channels.isEmpty()&&!categoryBackgroundPaused){guideDeferred=true;scheduleBackgroundJobs();}updateScanKeepAwake();if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
  @Override protected void onStop(){cancelCategoryBack();super.onStop();healthPaused=true;updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing){resumePlayback=engine==null||engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
  @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){logos.evictAll();logoDark.clear();rowDetails.clear();guideMatches.clear();perfPhase("memory-pressure level="+level);}}
- @Override protected void onDestroy(){saveHealthCache();destroyed=true;++guideGeneration;if(activeGuidePool!=null){activeGuidePool.shutdownNow();activeGuidePool=null;}updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();scanResults.clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+ @Override protected void onDestroy(){cancelCategoryCountJob();saveHealthCache();destroyed=true;++guideGeneration;if(activeGuidePool!=null){activeGuidePool.shutdownNow();activeGuidePool=null;}updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();scanResults.clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
