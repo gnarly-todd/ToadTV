@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 
 public final class Playlist {
  public static final class Channel {
-  public String name,id,group,logo,category; public boolean geoTagged; public boolean explicitAdultSource; public String country; public String city="",state=""; public String customName="",customCity="",customState=""; public final Map<String,Integer> resolutionHints=new LinkedHashMap<>(); public final Map<String,Set<String>> streamOrigins=new LinkedHashMap<>(); public final Set<String> customStreams=new LinkedHashSet<>(); public final Map<String,Set<String>> customSources=new LinkedHashMap<>(); public final ArrayList<String> urls=new ArrayList<>(); public final ArrayList<String> logoUrls=new ArrayList<>();
+  public String name,id,group,logo,category; public boolean geoTagged; public boolean explicitAdultSource; public String country; public String city="",state=""; public String customName="",customCity="",customState=""; public List<String> mergedKeys=Collections.emptyList(); public final Map<String,Integer> resolutionHints=new LinkedHashMap<>(); public final Map<String,Set<String>> streamOrigins=new LinkedHashMap<>(); public final Set<String> customStreams=new LinkedHashSet<>(); public final Map<String,Set<String>> customSources=new LinkedHashMap<>(); public final ArrayList<String> urls=new ArrayList<>(); public final ArrayList<String> logoUrls=new ArrayList<>();
   Channel(String n,String i,String g,String l,String explicitCountry,String sourceCountry){name=n;id=i;group=g;logo=l;if(valid(l))logoUrls.add(l);country=country(i,explicitCountry,sourceCountry);category=classify(g,n,i,explicitCountry,sourceCountry);geoTagged=GeoAvailability.tagged(n);}
   Channel(String n,String i,String g,String l,String storedCountry,String storedCategory,String storedCity,String storedState,boolean storedGeo){name=n;id=i;group=g;logo=l;country=storedCountry;category=storedCategory;city=storedCity;state=storedState;geoTagged=storedGeo;}
   public String key(){return id.isEmpty()?name.toLowerCase(Locale.ROOT)+"|"+group.toLowerCase(Locale.ROOT):id.toLowerCase(Locale.ROOT);}
@@ -4301,6 +4301,78 @@ public final class Playlist {
   String name=qualityName(c.name);if(has(" "+name+" ","news","weather","sports","plus","extra","subchannel","multicast","24 7","247","east","west"))return "";
   String[] loc=channelLocation(c);if(loc[1].isEmpty()||!STATE_ORDER.containsKey(loc[0]))return "";
   return "market:"+c.category+"|"+norm(loc[1]).trim()+"|"+loc[0];
+ }
+ // A second, non-destructive merge after manual category and location overrides.
+ // Do not use generic provider IDs or stream URLs to infer a shared local market.
+ private static String postEditStation(Channel c){
+  String station=stationIdentity(c);
+  // KZKC-LD is the Bakersfield KERO translator; only its primary feed is an alias.
+  if(ABC_LOCAL.equals(c.category)&&"station:KZKC:1".equals(station))return "station:KERO:1";
+  return station;
+ }
+ private static String postEditMarket(Channel c,String station){
+  if(station.isEmpty()&&SUBCHANNEL.matcher(c.name+" "+c.id+" "+c.customName).find())return "";
+  String market=localMarketIdentity(c,station);
+  if(market.isEmpty()&&station.isEmpty()&&ABC_LOCAL.equals(c.category)){
+   // Recognize explicit ABC primary brands even if the provider has no call sign.
+   String n=qualityName(c.customName.isEmpty()?c.name:c.customName);
+   if(!has(" "+n+" ","news","weather","sports","plus","extra","subchannel","multicast","24 7","247","east","west")){
+    String[] loc=channelLocation(c);if(STATE_ORDER.containsKey(loc[0])&&!loc[1].isEmpty())market="market:"+c.category+"|"+norm(loc[1]).trim()+"|"+loc[0];
+   }
+  }
+  return market;
+ }
+ private static boolean auxiliaryLocal(Channel c){
+  String n=norm(c.name+" "+c.customName);
+  return has(n,"weather","sports","news only","news stream","news now","live news","24 7","247","plus","extra","multicast","subchannel","east","west");
+ }
+ private static int localRepresentativeScore(Channel c){
+  int score=0;if(!c.customName.isEmpty())score+=16;
+  String station=stationIdentity(c);if(!station.isEmpty())score+=8;if("station:KERO:1".equals(station))score+=2;
+  if(!c.customState.isEmpty()&&!c.customCity.isEmpty())score+=4;
+  return score;
+ }
+ private static Channel combineLocalGroup(List<Channel> members){
+  Channel chosen=members.get(0);for(Channel c:members)if(localRepresentativeScore(c)>localRepresentativeScore(chosen))chosen=c;
+  Channel out=new Channel(chosen.name,chosen.id,chosen.group,chosen.logo,chosen.country,chosen.category,chosen.city,chosen.state,chosen.geoTagged);
+  out.customName=chosen.customName;out.customCity=chosen.customCity;out.customState=chosen.customState;
+  LinkedHashSet<String> urls=new LinkedHashSet<>(),keys=new LinkedHashSet<>(),logos=new LinkedHashSet<>();
+  ArrayList<Channel> ordered=new ArrayList<>();ordered.add(chosen);for(Channel c:members)if(c!=chosen)ordered.add(c);
+  for(Channel c:ordered){
+   keys.add(c.key());keys.addAll(c.mergedKeys);urls.addAll(c.urls);logos.addAll(c.logoUrls);
+   out.geoTagged|=c.geoTagged;out.explicitAdultSource|=c.explicitAdultSource;
+   if(!valid(out.logo)&&valid(c.logo))out.logo=c.logo;
+   if(out.country.isEmpty()&&!c.country.isEmpty())out.country=c.country;
+   if(out.customState.isEmpty()&&!c.customState.isEmpty()&&!c.customCity.isEmpty()){out.customState=c.customState;out.customCity=c.customCity;}
+   if(out.city.isEmpty()&&!c.city.isEmpty()){out.city=c.city;out.state=c.state;}
+   for(Map.Entry<String,Integer> h:c.resolutionHints.entrySet())out.resolutionHints.merge(h.getKey(),h.getValue(),Math::max);
+   for(Map.Entry<String,Set<String>> e:c.streamOrigins.entrySet())out.streamOrigins.computeIfAbsent(e.getKey(),k->new LinkedHashSet<>()).addAll(e.getValue());
+   out.customStreams.addAll(c.customStreams);for(Map.Entry<String,Set<String>> e:c.customSources.entrySet())out.customSources.computeIfAbsent(e.getKey(),k->new LinkedHashSet<>()).addAll(e.getValue());
+  }
+  out.urls.addAll(urls);out.logoUrls.clear();out.logoUrls.addAll(logos);out.mergedKeys=Collections.unmodifiableList(new ArrayList<>(keys));return out;
+ }
+ // Sparse map: only groups with duplicates are recorded. The first input row
+ // emits the combined row, while other members are suppressed (null value).
+ public static Map<Channel,Channel> localEditProjection(List<Channel> input){
+  Map<Channel,Channel> result=new IdentityHashMap<>();Map<String,Set<String>> marketStations=new HashMap<>();
+  String[] station=new String[input.size()],market=new String[input.size()];
+  for(int i=0;i<input.size();i++){
+   Channel c=input.get(i);if(!Arrays.asList(LOCAL_AFFILIATES).contains(c.category)||(!c.country.isEmpty()&&!"US".equals(c.country))||auxiliaryLocal(c)){station[i]="";market[i]="";continue;}
+   station[i]=postEditStation(c);market[i]=postEditMarket(c,station[i]);
+   if(!station[i].isEmpty()&&!market[i].isEmpty())marketStations.computeIfAbsent(market[i],k->new LinkedHashSet<>()).add(station[i]);
+  }
+  Map<String,List<Channel>> groups=new LinkedHashMap<>();
+  for(int i=0;i<input.size();i++){
+   Channel c=input.get(i);String key=station[i],m=market[i];
+   if(key.isEmpty()&&!m.isEmpty()){
+    Set<String> known=marketStations.getOrDefault(m,Collections.emptySet());
+    if(known.size()==1)key=known.iterator().next();
+    else if(known.isEmpty())key=m;
+   }
+   if(!key.isEmpty())groups.computeIfAbsent(c.category+"|"+key,k->new ArrayList<>()).add(c);
+  }
+  for(List<Channel> members:groups.values())if(members.size()>1){Channel merged=combineLocalGroup(members);result.put(members.get(0),merged);for(int i=1;i<members.size();i++)result.put(members.get(i),null);}
+  return result;
  }
  private static String canonicalNetwork(Channel c){
   if(localCategory(c.category)||ADULTS.equals(c.category)||FOREIGN.equals(c.category)||EVENTS.equals(c.category)||(!c.country.isEmpty()&&!"US".equals(c.country)))return "";
