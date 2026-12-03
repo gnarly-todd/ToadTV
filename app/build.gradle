@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 23; targetSdk 32; versionCode 75; versionName '0.2.67' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 22; targetSdk 32; versionCode 76; versionName '0.2.68' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {
@@ -14,10 +14,12 @@ android { namespace 'com.toadtv.player'; compileSdk 35
  buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
  // Sideloaded Fire TV app; Play Store target policy does not apply.
  lint { disable 'ExpiredTargetSdkVersion' }
- compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+ compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 def media3Version = '1.8.0'
 dependencies {
+    // Backport Java 8 collection/default methods to Fire OS 5 / Android 5.1.
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'com.caverock:androidsvg-aar:1.4'
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3Version"

@@ -54,6 +54,8 @@ jobs:
           badging=$("$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging app/build/outputs/apk/release/app-release.apk)
           grep -F "versionName='$version'" <<< "$badging"
           grep -F "versionCode='$code'" <<< "$badging"
+          grep -F "sdkVersion:'22'" <<< "$badging"
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --min-sdk-version 22 --verbose app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk "ToadTV_v$version.apk"
           echo "name=ToadTV-v$version" >> "$GITHUB_OUTPUT"
           echo "path=ToadTV_v$version.apk" >> "$GITHUB_OUTPUT"

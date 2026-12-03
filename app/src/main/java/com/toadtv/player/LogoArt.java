@@ -8,9 +8,19 @@ import com.caverock.androidsvg.SVG;
 
 /** Local vector artwork, independent of fonts provided by a Fire TV firmware or a remote image server. */
 final class LogoArt extends Drawable {
- private static final android.graphics.Picture[] BRAND=new android.graphics.Picture[17];
+ private static final Bitmap[] BRAND=new Bitmap[17];
  static void initialize(android.content.Context context){
- for(int i:new int[]{0,1,2,3,4,6,7,8,9}){try(InputStream in=context.getAssets().open("category/"+i+".png")){Bitmap bitmap=trim(BitmapFactory.decodeStream(in));if(bitmap==null||Math.max(bitmap.getWidth(),bitmap.getHeight())<128)continue;android.graphics.Picture pic=new android.graphics.Picture();Canvas canvas=pic.beginRecording(bitmap.getWidth(),bitmap.getHeight());Paint artPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);if(i==2)artPaint.setColorFilter(new PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN));canvas.drawBitmap(bitmap,0,0,artPaint);pic.endRecording();BRAND[i]=pic;}catch(Exception ignored){}}
+  for(int i:new int[]{0,1,2,3,4,6,7,8,9}){
+   if(BRAND[i]!=null)continue;
+   try{
+    String asset="category/"+i+".png";BitmapFactory.Options opt=new BitmapFactory.Options();opt.inJustDecodeBounds=true;
+    try(InputStream in=context.getAssets().open(asset)){BitmapFactory.decodeStream(in,null,opt);}
+    opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>256)opt.inSampleSize*=2;
+    opt.inJustDecodeBounds=false;opt.inPreferredConfig=Bitmap.Config.ARGB_8888;
+    Bitmap decoded;try(InputStream in=context.getAssets().open(asset)){decoded=BitmapFactory.decodeStream(in,null,opt);}
+    Bitmap bitmap=trim(decoded);if(decoded!=null&&decoded!=bitmap)decoded.recycle();if(bitmap!=null)BRAND[i]=bitmap;
+   }catch(Exception e){android.util.Log.w("ToadTVStartup","Using vector fallback for category "+i,e);}catch(OutOfMemoryError e){android.util.Log.w("ToadTVStartup","Artwork memory limit; using vector fallback");break;}
+  }
  }
  private final int category, tone;
  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -20,7 +30,7 @@ final class LogoArt extends Drawable {
  private void label(Canvas c,String s,float size,float y,int color){fill(color);p.setTypeface(Typeface.create("sans-serif-black",Typeface.BOLD));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(size);c.drawText(s,32,y-(p.ascent()+p.descent())/2,p);}
  private void path(Canvas c,float... xy){Path a=new Path();a.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)a.lineTo(xy[i],xy[i+1]);a.close();c.drawPath(a,p);}
  private void tv(Canvas c){stroke(tone,3.4f);c.drawRoundRect(8,13,56,48,6,6,p);c.drawLine(24,55,40,55,p);c.drawLine(32,48,32,55,p);}
- @Override public void draw(Canvas c){Rect b=getBounds();android.graphics.Picture art=category>=0&&category<BRAND.length?BRAND[category]:null;if(art!=null){float z=Math.min(b.width()/(float)art.getWidth(),b.height()/(float)art.getHeight())*.94f;float w=art.getWidth()*z,h=art.getHeight()*z;c.drawPicture(art,new RectF(b.exactCenterX()-w/2,b.exactCenterY()-h/2,b.exactCenterX()+w/2,b.exactCenterY()+h/2));return;}float scale=Math.min(b.width(),b.height())/64f;if(scale<=0)return;c.save();c.translate(b.centerX()-32*scale,b.centerY()-32*scale);c.scale(scale,scale);
+ @Override public void draw(Canvas c){Rect b=getBounds();Bitmap art=category>=0&&category<BRAND.length?BRAND[category]:null;if(art!=null){float z=Math.min(b.width()/(float)art.getWidth(),b.height()/(float)art.getHeight())*.94f;float w=art.getWidth()*z,h=art.getHeight()*z;Paint artPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);if(category==2)artPaint.setColorFilter(new PorterDuffColorFilter(Color.WHITE,PorterDuff.Mode.SRC_IN));c.drawBitmap(art,null,new RectF(b.exactCenterX()-w/2,b.exactCenterY()-h/2,b.exactCenterX()+w/2,b.exactCenterY()+h/2),artPaint);return;}float scale=Math.min(b.width(),b.height())/64f;if(scale<=0)return;c.save();c.translate(b.centerX()-32*scale,b.centerY()-32*scale);c.scale(scale,scale);
   fill(tone);
   switch(category){
    case 0:c.drawCircle(32,32,26,p);label(c,"abc",25,33,0xff0b1521);break;
