@@ -55,6 +55,7 @@ jobs:
           grep -F "versionName='$version'" <<< "$badging"
           grep -F "versionCode='$code'" <<< "$badging"
           grep -F "sdkVersion:'22'" <<< "$badging"
+          grep -F "targetSdkVersion:'29'" <<< "$badging"
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --min-sdk-version 22 --verbose app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk "ToadTV_v$version.apk"
           echo "name=ToadTV-v$version" >> "$GITHUB_OUTPUT"

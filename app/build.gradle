@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 22; targetSdk 32; versionCode 80; versionName '0.2.72' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 22; targetSdk 29; versionCode 81; versionName '0.2.73' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {
@@ -12,7 +12,7 @@ android { namespace 'com.toadtv.player'; compileSdk 35
   }
  }
  buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
- // Sideloaded Fire TV app; Play Store target policy does not apply.
+ // Sideloaded Fire TV app; API 29 retains Android's supported legacy-storage permission flow on Fire OS 8. Scoped fallback remains available.
  lint { disable 'ExpiredTargetSdkVersion' }
  compileOptions { coreLibraryDesugaringEnabled true; sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }

@@ -511,7 +511,7 @@ public class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);settingsItems=new LinearLayout(this);settingsItems.setOrientation(1);scroll.addView(settingsItems,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   qualityHeight=prefs.getInt("qualityHeight",0);settingsTab="General";renderSettings();settingsDialog.setOnDismissListener(d->{settingsDialog=null;settingsItems=null;scanSettingStatus=null;guideSettingStatus=null;refreshSettingStatus=null;settingsTabs.clear();if("Settings".equals(activeNav))updateNav(previousTab);filter();});settingsDialog.show();updateScanKeepAwake();Window w=settingsDialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
  }
- static final int EXPORT_STORAGE_PERMISSION=4103,IMPORT_STORAGE_PERMISSION=4104,IMPORT_ALL_FILES_PERMISSION=4105,EXPORT_ALL_FILES_PERMISSION=4106;
+ static final int EXPORT_STORAGE_PERMISSION=4103,IMPORT_STORAGE_PERMISSION=4104;
  File pendingExportFolder,pendingImportFolder;
  static final String MANAGEMENT_FILENAME="ToadTV-channel-management.json";
  boolean managementIoBusy=false,managementReloadPending=false;
@@ -525,29 +525,27 @@ public class MainActivity extends Activity {
   ArrayList<String> choices=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
   choices.add("Downloads");actions.add(()->openSharedExport(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)));
   choices.add("ToadTV backup folder");actions.add(()->{try{File folder=managementFolder();browseExportFolder(folder,folder);}catch(IOException e){exportPickerError("Backup folder unavailable");}});
-  if(Build.VERSION.SDK_INT<=28||fullImportStorage()){choices.add("Browse shared internal storage");actions.add(()->openSharedExport(Environment.getExternalStorageDirectory()));}
-  if(Build.VERSION.SDK_INT>=30&&!fullImportStorage()){choices.add("Allow browsing other shared folders");actions.add(()->requestFullExportStorage());}
+  if(legacyBackupStorage()){choices.add("Browse shared internal storage");actions.add(()->openSharedExport(Environment.getExternalStorageDirectory()));}
   choices.add("Quick save to ToadTV backup folder");actions.add(()->exportManagement(null));
   new AlertDialog.Builder(this).setTitle("Export channel management • Choose folder").setItems(choices.toArray(new String[0]),(dialog,i)->actions.get(i).run()).setNegativeButton("Cancel",null).show();
  }
  String managementExportName(){return "ToadTV-channel-management-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".json";}
  void exportPickerError(String message){if(destroyed)return;new AlertDialog.Builder(this).setTitle("Cannot save backup").setMessage(message+"\n\nNo backup was saved.").setPositiveButton("Choose another location",(d,i)->chooseManagementExport()).setNegativeButton("Cancel",null).show();}
- void requestFullExportStorage(){
-  new AlertDialog.Builder(this).setTitle("Browse shared storage").setMessage("Allow file access in Android's system settings to browse and save in other shared folders. This is optional: Downloads and the ToadTV backup folder are available without all-files access.").setPositiveButton("Open permission settings",(d,i)->{
-   if(Build.VERSION.SDK_INT<30)return;try{startActivityForResult(ImportStorageApi30.permissionIntent(this),EXPORT_ALL_FILES_PERMISSION);}catch(ActivityNotFoundException|SecurityException e){exportPickerError("This Fire OS does not expose shared-file permission. Choose Downloads or ToadTV's backup folder.");}
-  }).setNegativeButton("Cancel",(d,i)->chooseManagementExport()).show();
- }
  void openSharedExport(File folder){
-  if(Build.VERSION.SDK_INT>=29&&!fullImportStorage()){browseScopedExport(Environment.DIRECTORY_DOWNLOADS+"/");return;}
-  if(Build.VERSION.SDK_INT>=23&&Build.VERSION.SDK_INT<=28&&checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){pendingExportFolder=folder;requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},EXPORT_STORAGE_PERMISSION);return;}
+  if(!legacyBackupStorage()){browseScopedExport(Environment.DIRECTORY_DOWNLOADS+"/");return;}
+  if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){pendingExportFolder=folder;requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},EXPORT_STORAGE_PERMISSION);return;}
   File root=Environment.getExternalStorageDirectory();if(root==null||folder==null){exportPickerError("Shared storage unavailable");return;}
   if(!folder.isDirectory()&&!folder.mkdirs()){exportPickerError("The selected folder cannot be created");return;}
   browseExportFolder(root,folder);
  }
  @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
   super.onRequestPermissionsResult(request,permissions,results);
-  if(request==IMPORT_STORAGE_PERMISSION){File folder=pendingImportFolder;pendingImportFolder=null;if(destroyed)return;if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&folder!=null)browseImportFolder(Environment.getExternalStorageDirectory(),folder);else new AlertDialog.Builder(this).setTitle("Storage permission denied").setMessage("You can still import from ToadTV's backup folder. No channel edits were changed.").setPositiveButton("Choose location",(d,i)->chooseManagementImport()).setNegativeButton("Cancel",null).show();return;}
-  if(request==EXPORT_STORAGE_PERMISSION){File folder=pendingExportFolder;pendingExportFolder=null;if(destroyed)return;if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&folder!=null)openSharedExport(folder);else exportPickerError("Shared storage permission denied.");}
+  if(request==IMPORT_STORAGE_PERMISSION){File folder=pendingImportFolder;pendingImportFolder=null;if(destroyed)return;if(folder!=null&&checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED){openSharedImport(folder);}else storagePermissionDenied(false);return;}
+  if(request==EXPORT_STORAGE_PERMISSION){File folder=pendingExportFolder;pendingExportFolder=null;if(destroyed)return;if(folder!=null&&checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED)openSharedExport(folder);else storagePermissionDenied(true);}
+ }
+ void storagePermissionDenied(boolean exporting){
+  android.util.Log.i("ToadTVStorage","Storage permission not granted; SDK="+Build.VERSION.SDK_INT+" legacy="+legacyBackupStorage()+" export="+exporting);
+  new AlertDialog.Builder(this).setTitle("Shared storage permission not granted").setMessage("Fire OS did not grant file access. Your channel edits are unchanged. You can use ToadTV's backup folder without this permission. On Fire TV, storage access may also be available under Settings > Applications > Manage Installed Applications > ToadTV > Permissions.").setPositiveButton("ToadTV backup folder",(d,i)->{try{File folder=managementFolder();browseBackupFolder(folder,folder,exporting);}catch(IOException e){if(exporting)exportPickerError("Backup folder unavailable");else importPickerError("Backup folder unavailable");}}).setNeutralButton("Choose location",(d,i)->{if(exporting)chooseManagementExport();else chooseManagementImport();}).setNegativeButton("Cancel",null).show();
  }
  void browseExportFolder(File root,File folder){browseBackupFolder(root,folder,true);}
  void newExportFolder(File root,File current){
@@ -604,30 +602,22 @@ public class MainActivity extends Activity {
   ImportEntry(String label,File file,Uri uri,boolean folder){this.label=label;this.file=file;this.uri=uri;this.folder=folder;}
  }
  boolean isBackupFile(String name){return name!=null&&name.toLowerCase(Locale.ROOT).endsWith(".json");}
- @android.annotation.TargetApi(30) static final class ImportStorageApi30 {
-  static boolean allowed(){return Environment.isExternalStorageManager();}
-  static Intent permissionIntent(Context context){return new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+context.getPackageName()));}
+ @android.annotation.TargetApi(29) static final class BackupStorageApi29 {
+  static boolean legacy(){return Environment.isExternalStorageLegacy();}
  }
- boolean fullImportStorage(){return Build.VERSION.SDK_INT>=30&&ImportStorageApi30.allowed();}
+ boolean legacyBackupStorage(){return Build.VERSION.SDK_INT<29||BackupStorageApi29.legacy();}
  void chooseManagementImport(){
   if(managementIoBusy||destroyed){if(!destroyed)Toast.makeText(this,"A backup operation is running",0).show();return;}
   ArrayList<String> choices=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
-  choices.add("Downloads");actions.add(()->openSharedImport(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)));
+  choices.add(legacyBackupStorage()?"Downloads":"Downloads (accessible backups)");actions.add(()->openSharedImport(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)));
   choices.add("ToadTV backup folder");actions.add(()->{try{File folder=managementFolder();browseImportFolder(folder,folder);}catch(IOException e){importPickerError("Backup folder unavailable");}});
-  if(Build.VERSION.SDK_INT<=28||fullImportStorage()){choices.add("Browse shared internal storage");actions.add(()->openSharedImport(Environment.getExternalStorageDirectory()));}
-  if(Build.VERSION.SDK_INT>=30&&!fullImportStorage()){choices.add("Allow browsing other shared files");actions.add(()->requestFullImportStorage());}
+  if(legacyBackupStorage()){choices.add("Browse shared internal storage");actions.add(()->openSharedImport(Environment.getExternalStorageDirectory()));}
   choices.add("Enter local file path");actions.add(()->showImportPath());
   new AlertDialog.Builder(this).setTitle("Import channel management • Choose file").setItems(choices.toArray(new String[0]),(d,i)->actions.get(i).run()).setNegativeButton("Cancel",null).show();
  }
- void requestFullImportStorage(){
-  new AlertDialog.Builder(this).setTitle("Browse shared storage").setMessage("Android restricts access to files placed in Downloads by other apps. To browse those backups directly in ToadTV, allow file access in Android's system settings. This is optional; the app's own backup folder works without it.").setPositiveButton("Open permission settings",(d,i)->{
-   if(Build.VERSION.SDK_INT<30)return;
-   try{startActivityForResult(ImportStorageApi30.permissionIntent(this),IMPORT_ALL_FILES_PERMISSION);}catch(ActivityNotFoundException|SecurityException e){importPickerError("This Fire OS does not expose the shared-file permission. Copy the backup into ToadTV's backup folder instead.");}
-  }).setNegativeButton("Cancel",(d,i)->chooseManagementImport()).show();
- }
  void openSharedImport(File folder){
-  if(Build.VERSION.SDK_INT>=29&&!fullImportStorage()){browseSharedDownloads();return;}
-  if(Build.VERSION.SDK_INT>=23&&Build.VERSION.SDK_INT<=28&&checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){pendingImportFolder=folder;requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},IMPORT_STORAGE_PERMISSION);return;}
+  if(!legacyBackupStorage()){browseSharedDownloads();return;}
+  if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){pendingImportFolder=folder;requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},IMPORT_STORAGE_PERMISSION);return;}
   File root=Environment.getExternalStorageDirectory();if(root==null||folder==null){importPickerError("Shared storage unavailable");return;}browseImportFolder(root,folder);
  }
  void importPickerError(String message){if(destroyed)return;new AlertDialog.Builder(this).setTitle("Cannot browse backups").setMessage(message+"\n\nNo channel edits were changed.").setPositiveButton("Choose another location",(d,i)->chooseManagementImport()).setNegativeButton("Cancel",null).show();}
@@ -669,7 +659,6 @@ public class MainActivity extends Activity {
    List<ImportEntry> entries=Build.VERSION.SDK_INT>=29?ImportDownloadsApi29.list(getContentResolver()):Collections.emptyList();
    runOnUiThread(()->{managementIoBusy=false;if(destroyed)return;ArrayList<String> labels=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
     labels.add("Choose another location");actions.add(()->chooseManagementImport());
-    if(Build.VERSION.SDK_INT>=30&&!fullImportStorage()){labels.add("Allow browsing other shared files");actions.add(()->requestFullImportStorage());}
     for(ImportEntry entry:entries){labels.add(entry.label);actions.add(()->importManagement(entry.uri,null));}
     if(entries.isEmpty()){labels.add("No accessible JSON backups • check ToadTV backup folder");actions.add(()->chooseManagementImport());}
     new AlertDialog.Builder(this).setTitle("Shared Downloads • accessible backups").setItems(labels.toArray(new String[0]),(d,i)->actions.get(i).run()).setNegativeButton("Cancel",null).show();
@@ -680,11 +669,6 @@ public class MainActivity extends Activity {
   try{File folder=managementFolder();EditText path=new EditText(this);path.setSingleLine(true);path.setText(new File(folder,MANAGEMENT_FILENAME).getAbsolutePath());path.setSelectAllOnFocus(true);
    new AlertDialog.Builder(this).setTitle("Import JSON file").setMessage("Enter a readable local JSON file path.").setView(path).setPositiveButton("Import",(d,i)->{String value=path.getText().toString().trim();if(!value.isEmpty())importManagement(null,new File(value));}).setNegativeButton("Cancel",null).show();
   }catch(IOException e){importPickerError("Backup folder unavailable");}
- }
- @Override protected void onActivityResult(int request,int result,Intent data){
-  super.onActivityResult(request,result,data);
-  if(request==IMPORT_ALL_FILES_PERMISSION){if(!destroyed){if(fullImportStorage())openSharedImport(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));else chooseManagementImport();}return;}
-  if(request==EXPORT_ALL_FILES_PERMISSION&&!destroyed){if(fullImportStorage())openSharedExport(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS));else chooseManagementExport();}
  }
  byte[] encodeManagement(Map<String,?> saved)throws Exception{
   Map<String,Map<String,String>> rows=ChannelManagement.collect(saved);org.json.JSONArray channelsJson=new org.json.JSONArray();
