@@ -526,7 +526,7 @@ public class MainActivity extends Activity {
   return "Could not load playlist ("+e.getClass().getSimpleName()+")";
  }
  static class SourceResult {
-  final List<Playlist.Channel> rows;final String summary,detail;final boolean failed,checked;boolean unchanged=false;
+  final List<Playlist.Channel> rows;final String summary,detail;final boolean failed,checked;boolean unchanged=false,cacheSaved=true;
   SourceResult(List<Playlist.Channel> rows,String summary,String detail,boolean failed){this(rows,summary,detail,failed,true);}
   SourceResult(List<Playlist.Channel> rows,String summary,String detail,boolean failed,boolean checked){this.rows=rows;this.summary=summary;this.detail=detail;this.failed=failed;this.checked=checked;}
  }
@@ -592,6 +592,7 @@ public class MainActivity extends Activity {
   try{applyCategoryOverrides();}catch(RuntimeException e){android.util.Log.e("ToadTV","Category overrides failed",e);channels=originalAccepted;rejected=originalRejected;originalCategories.clear();}
   loading=false;refreshGeoUi();
  }
+ synchronized void bumpRawRevision(){prefs.edit().putLong("playlistRawRevision",prefs.getLong("playlistRawRevision",0)+1).apply();}
  SourceResult loadPlaylistSource(String url,boolean force,String retryUrl)throws IOException{
   if(BUILTIN_UHD.equals(url)){List<Playlist.Channel> rows=builtinUhdRows();SourceResult result=new SourceResult(rows,"Loaded • "+rows.size()+" entries","Built-in playlist",false);result.unchanged=true;return result;}
   File f=playlistFile(url);String country=playlistCountry(url),key=playlistResultKey(url);
@@ -604,9 +605,9 @@ public class MainActivity extends Activity {
   boolean same=response.notModified;
   if(!same&&f.exists())try{same=f.length()==data.getBytes(StandardCharsets.UTF_8).length&&data.equals(read(f));}catch(IOException ignored){}
   List<Playlist.Channel> parsed=Playlist.parse(data,country);if(parsed.isEmpty())throw new IOException("Empty playlist");
-  boolean saved=same;if(!same)try{write(f,data);saved=true;}catch(IOException ignored){}
+  boolean saved=same;if(!same)try{write(f,data);bumpRawRevision();saved=true;}catch(IOException ignored){}
   if(saved){SharedPreferences.Editor validators=prefs.edit();if(!response.notModified){validators.putString(key+".etag",response.etag).putString(key+".modified",response.modified);}validators.apply();f.setLastModified(System.currentTimeMillis());}
-  SourceResult loaded=new SourceResult(parsed,(same?"Unchanged • ":"Loaded • ")+parsed.size()+" entries",same?"Server or saved content confirms the playlist is unchanged.":"Playlist downloaded and parsed successfully.",false);loaded.unchanged=same;return loaded;
+  SourceResult loaded=new SourceResult(parsed,(same?"Unchanged • ":"Loaded • ")+parsed.size()+" entries",same?"Server or saved content confirms the playlist is unchanged.":"Playlist downloaded and parsed successfully.",false);loaded.unchanged=same;loaded.cacheSaved=saved;return loaded;
  }
  void publishPlaylistProgress(String url,SourceResult result,List<String> custom,Set<String> en){runOnUiThread(()->{if(destroyed||!custom.equals(activeCustomUrls())||!en.equals(enabled()))return;SharedPreferences.Editor edit=prefs.edit();saveSourceResult(edit,url,result);edit.apply();if(pendingPlaylists.remove(url))playlistDone++;refreshPhase="Downloading "+playlistDone+" / "+playlistTotal+" playlists";updateRefreshUi();});}
  void refresh(boolean force){refresh(force,null);}
@@ -669,13 +670,14 @@ public class MainActivity extends Activity {
     for(SourceResult source:sourceResults.values())if(source.failed||!source.unchanged){unchanged=false;break;}
     Set<String> priorCoverage=new HashSet<>(prefs.getStringSet(coverageKey,Collections.emptySet()));
     // If every source is confirmed identical, keep the already published merged cache.
-    if(unchanged&&(published||havePublishedLibrary)&&!configChanged&&coverage.equals(priorCoverage)){result=null;android.util.Log.i("ToadTVPerf","Playlist content unchanged; skipped full merge");}
+    boolean durable=true;for(SourceResult source:sourceResults.values())if(!source.cacheSaved){durable=false;break;}long rawRevision=durable?prefs.getLong("playlistRawRevision",0):-2;String revisionKey="libraryRawRevision."+signature;
+    if(unchanged&&(published||havePublishedLibrary)&&!configChanged&&coverage.equals(priorCoverage)&&durable&&rawRevision>=0&&prefs.getLong(revisionKey,-1)==rawRevision){result=null;android.util.Log.i("ToadTVPerf","Playlist content unchanged; skipped full merge");}
     else result=processLibrary(all,true);
     // Preserve a usable snapshot when some sources fail rather than replacing it with an incomplete library.
     Set<String> previousCoverage=new HashSet<>(prefs.getStringSet(coverageKey,Collections.emptySet()));
     if(result==null&&unchanged){/* Existing snapshot already represents these playlists. */}
     else if(retryUrl==null&&!coverage.containsAll(previousCoverage)){if(published)result=null;else{List<List<Playlist.Channel>> prior=readLibrary(signature);if(usableLibrary(prior))result=prior;else if(usableLibrary(result)&&saveLibrary(signature,result))prefs.edit().putStringSet(coverageKey,coverage).apply();}}
-    else if((retryUrl==null||coverage.containsAll(previousCoverage))&&usableLibrary(result)&&saveLibrary(signature,result))prefs.edit().putStringSet(coverageKey,coverage).apply();else if(retryUrl!=null&&!coverage.containsAll(previousCoverage)){List<List<Playlist.Channel>> prior=readLibrary(signature);if(usableLibrary(prior))result=prior;}
+    else if((retryUrl==null||coverage.containsAll(previousCoverage))&&usableLibrary(result)&&saveLibrary(signature,result))prefs.edit().putStringSet(coverageKey,coverage).putLong(revisionKey,rawRevision).apply();else if(retryUrl!=null&&!coverage.containsAll(previousCoverage)){List<List<Playlist.Channel>> prior=readLibrary(signature);if(usableLibrary(prior))result=prior;}
     prefs.edit().putLong(attemptKey,System.currentTimeMillis()).apply();
    }catch(Exception e){android.util.Log.e("ToadTV","Library refresh failed",e);synchronized(errs){errs.add("Library refresh failed");}}
    finally{
@@ -702,7 +704,7 @@ public class MainActivity extends Activity {
  int guideGeneration=0;long guideLastFinished=0;String guideActiveUrl="";
  void perfPhase(String phase){Runtime runtime=Runtime.getRuntime();android.util.Log.i("ToadTVPerf",phase+" heapMiB="+((runtime.totalMemory()-runtime.freeMemory())/1048576)+" maxMiB="+(runtime.maxMemory()/1048576)+" scanPending="+geoPending+" guideLoading="+guideLoading);}
  final Runnable autoScanTask=()->{if(!destroyed&&!healthPaused&&!categoryBackgroundPaused&&!refreshRunning&&scanDeferred)scanGeoChannels(false);};
- final Runnable autoGuideTask=()->{if(!destroyed&&!healthPaused&&!categoryBackgroundPaused&&guideDeferred)loadGuide(false);};
+ final Runnable autoGuideTask=()->{if(!destroyed&&!healthPaused&&!playlistRefreshBusy&&!categoryBackgroundPaused&&guideDeferred)loadGuide(false);};
  void scheduleBackgroundJobs(){if(destroyed||healthPaused||categoryBackgroundPaused)return;handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);if(scanDeferred)handler.postDelayed(autoScanTask,5000);if(guideDeferred)handler.postDelayed(autoGuideTask,20000);}
  void pauseCategoryBackground(){
   categoryBackgroundPaused=true;handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(drainScanResults);handler.removeCallbacks(guideRefresh);
@@ -718,7 +720,7 @@ public class MainActivity extends Activity {
  void setGuideStatus(String value){guideStatus=value;updatePlayerGuide();if(guideSettingStatus!=null)guideSettingStatus.setText(value);}
  void loadGuide(){loadGuide(false);}
  void loadGuide(boolean force){
-  if(destroyed)return;if(!force&&(categoryBackgroundPaused||healthPaused)){guideDeferred=true;return;}guideDeferred=false;String configured=prefs.getString("epg",DEFAULT_GUIDE);final String url=configured.isEmpty()?DEFAULT_GUIDE:configured;
+  if(destroyed)return;if(!force&&(playlistRefreshBusy||categoryBackgroundPaused||healthPaused)){guideDeferred=true;return;}guideDeferred=false;String configured=prefs.getString("epg",DEFAULT_GUIDE);final String url=configured.isEmpty()?DEFAULT_GUIDE:configured;
   if(guideLoading&&url.equals(guideActiveUrl))return;
   if(!force&&url.equals(guideActiveUrl)&&guideLastFinished>0&&android.os.SystemClock.elapsedRealtime()-guideLastFinished<900000L){handler.removeCallbacks(guideRefresh);handler.postDelayed(guideRefresh,900000L-(android.os.SystemClock.elapsedRealtime()-guideLastFinished));return;}
   handler.removeCallbacks(guideRefresh);if(activeGuidePool!=null)activeGuidePool.shutdownNow();guideActiveUrl=url;final int generation=++guideGeneration;guideLoading=true;guideManual=force;perfPhase("guide-start"); 
