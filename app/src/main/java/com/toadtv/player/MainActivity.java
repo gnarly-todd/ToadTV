@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
  static final int BG=0xff0b1521, FG=0xfff1f5f9, ACCENT=0xff8df950, CARD=0xff192a3a, MUTED=0xffa6bacb, BORDER=0xff34495b, TEAL=0xff14b8a6;
  SharedPreferences prefs; LinearLayout root; TextView status; EditText search; ListView list; GridView categoryGrid; CategoryAdapter categoryAdapter; boolean browsingCategories=true,globalSearch=false; int categoryPosition=0; String selectedChannelKey=null; PlayerView video; ExoPlayer engine; boolean fullscreen=false; Button fullscreenButton; int previousSystemUi; boolean resumePlayback=false; int qualityHeight=0; Runnable timeoutTask; TextView playerStatus; Handler handler=new Handler();
  List<Playlist.Channel> originalAccepted=new ArrayList<>(),originalRejected=new ArrayList<>(); Map<String,List<Playlist.Channel>> customChannels=new LinkedHashMap<>(); List<Playlist.Channel> rejected=new ArrayList<>(); List<Playlist.Channel> channels=new ArrayList<>(),shown=new ArrayList<>(); Set<String> favorites=new HashSet<>(); String category="ABC Local Networks",query=""; boolean onlyFav=false,playing=false,loading=false,destroyed=false; int selected=0,attempt=0,playGeneration=0; Playlist.Channel current; ArrayList<String> failures=new ArrayList<>(); Map<String,String> guide=new HashMap<>(); final ThreadPoolExecutor logoPool=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(12)); final android.util.LruCache<String,Bitmap> logos=new android.util.LruCache<String,Bitmap>(4*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getAllocationByteCount();}}; final Set<String> logoPending=new HashSet<>(); final Map<String,Long> logoFailed=new HashMap<>(); final Map<String,Button> navButtons=new LinkedHashMap<>(),settingsTabs=new LinkedHashMap<>(); String activeNav="Home"; boolean logoUiScheduled=false; String latestStatus=""; boolean guideLoading=false;volatile boolean disableChannelImages=true;
- static final int SCAN_WORKERS=3; final ExecutorService geoPool=Executors.newFixedThreadPool(SCAN_WORKERS); final Map<String,GeoAvailability.State> geoStates=new HashMap<>(); final Set<String> playbackGeoStates=new HashSet<>(); final Map<String,Long> healthTimes=new HashMap<>(); boolean healthSaveScheduled=false; final Set<String> dirtyHealth=new HashSet<>();final Map<String,String> dirtyFormats=new HashMap<>();final Map<String,Long> dirtyChecked=new HashMap<>(); long recentHealthyAt=0; volatile boolean healthPaused=false,healthPlaybackActive=false; final Runnable saveHealthTask=()->{if(this.categoryBackgroundPaused){handler.postDelayed(saveHealthTaskRunner(),5000);}else if(!playing&&!browsingCategories&&listMoving()){handler.postDelayed(saveHealthTaskRunner(),1000);}else saveHealthCache();}; volatile int geoGeneration=0; int geoPending=0; TextView playerTitle; boolean geoUiScheduled=false; boolean adultsUnlocked=false; boolean auditRunning=false; int auditDone=0,auditTotal=0; final Map<String,GeoAvailability.State> auditStates=new HashMap<>(); TextView emptyMessage; Dialog settingsDialog; LinearLayout settingsItems; String settingsTab="General"; FrameLayout playerFrame; LinearLayout playerTop,playerBottom; Button playButton,qualityButton,sourceButton,favoriteButton,muteButton,captionsButton; boolean overlayVisible=true,muted=false,captions=true; final Runnable hideOverlay=()->hidePlayerOverlay();
+ static final int SCAN_WORKERS=3; final ThreadPoolExecutor geoPool=new ThreadPoolExecutor(SCAN_WORKERS,SCAN_WORKERS,0L,TimeUnit.MILLISECONDS,new LinkedBlockingQueue<Runnable>(SCAN_WORKERS)); final Map<String,GeoAvailability.State> geoStates=new HashMap<>(); final Set<String> playbackGeoStates=new HashSet<>(); final Map<String,Long> healthTimes=new HashMap<>(); boolean healthSaveScheduled=false; final Set<String> dirtyHealth=new HashSet<>();final Map<String,String> dirtyFormats=new HashMap<>();final Map<String,Long> dirtyChecked=new HashMap<>(); long recentHealthyAt=0; volatile boolean healthPaused=false,healthPlaybackActive=false; final Runnable saveHealthTask=()->{if(this.categoryBackgroundPaused){handler.postDelayed(saveHealthTaskRunner(),5000);}else if(!playing&&!browsingCategories&&listMoving()){handler.postDelayed(saveHealthTaskRunner(),1000);}else saveHealthCache();}; volatile int geoGeneration=0; int geoPending=0; TextView playerTitle; boolean geoUiScheduled=false; boolean adultsUnlocked=false; boolean auditRunning=false; int auditDone=0,auditTotal=0; final Map<String,GeoAvailability.State> auditStates=new HashMap<>(); TextView emptyMessage; Dialog settingsDialog; LinearLayout settingsItems; String settingsTab="General"; FrameLayout playerFrame; LinearLayout playerTop,playerBottom; Button playButton,qualityButton,sourceButton,favoriteButton,muteButton,captionsButton; boolean overlayVisible=true,muted=false,captions=true; final Runnable hideOverlay=()->hidePlayerOverlay();
  @Override public void onCreate(Bundle b){super.onCreate(b);LogoArt.initialize(this);prefs=getSharedPreferences("toadtv",0);disableChannelImages=prefs.getBoolean("disableChannelImages",true);if(!prefs.getBoolean("freeSourcesV2",false)){Set<String> sources=enabled();sources.addAll(Arrays.asList("5","6","7"));prefs.edit().putStringSet("sources",sources).putBoolean("freeSourcesV2",true).apply();}if(!prefs.getBoolean("uhdSourcesV1",false)){Set<String> sources=enabled();sources.add("9");prefs.edit().putStringSet("sources",sources).putBoolean("uhdSourcesV1",true).apply();}favorites=new HashSet<>(prefs.getStringSet("favorites",new HashSet<String>()));migratePromotedSources();ensureCustomTitles();loadFormats();home();refresh(false);}
  int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
  TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(FG);t.setPadding(dp(6),dp(3),dp(6),dp(3));return t;}
@@ -232,18 +232,51 @@ public class MainActivity extends Activity {
  int sourceScore(String url,int cap){GeoAvailability.State state=geoStates.get(url);return Playlist.playbackPriority(sourceHeight(url),cap,reliability.getOrDefault(url,0),stability("uhd"),stability("health"),state==GeoAvailability.State.AVAILABLE,GeoAvailability.unavailable(state),cooldowns.getOrDefault(url,0L)>System.currentTimeMillis());}
  int nextRecoveryCap(){int h=engine==null?0:engine.getVideoSize().height;int currentCap=recoveryHeight>0?recoveryHeight:qualityHeight;if(currentCap>0)h=h==0?currentCap:Math.min(h,currentCap);if(h>=2160||(h==0&&current!=null&&attempt>=0&&attempt<current.urls.size()&&sourceHeight(current.urls.get(attempt))>=2160))return 1080;if(h>720)return 720;if(h>480||h==0)return 480;return 0;}
  void recordVideoFormat(ExoPlayer target,String url){VideoSize size=target.getVideoSize();if(size.height<=0||size.width<=0||!target.isPlaying())return;androidx.media3.common.Format f=target.getVideoFormat();GeoAvailability.Quality q=new GeoAvailability.Quality();q.height=size.height;q.fps=f!=null&&f.frameRate>0?f.frameRate:0;if(f!=null&&f.colorInfo!=null){int transfer=f.colorInfo.colorTransfer;if(transfer==C.COLOR_TRANSFER_ST2084)q.hdr="HDR (PQ)";else if(transfer==C.COLOR_TRANSFER_HLG)q.hdr="HDR (HLG)";else if(transfer==C.COLOR_TRANSFER_SDR)q.hdr="SDR";}rememberFormat(url,q,true);}
+ ScanPreparation scanPlan;
+ final class ScanPreparation implements Runnable {
+  final int generation;final long revision;final boolean force;final Set<String> enabledCategories=new HashSet<>();
+  final List<Playlist.Channel> library=channels;final List<List<Playlist.Channel>> custom=new ArrayList<>();
+  final LinkedHashSet<String> high=new LinkedHashSet<>(),normal=new LinkedHashSet<>();final ArrayList<String> work=new ArrayList<>();
+  final SharedPreferences store=getSharedPreferences("stream-health-v3",0),qualityStore=getSharedPreferences("stream-quality-v1",0);
+  final long now=System.currentTimeMillis();
+  int cursor=0,customGroup=0,customRow=0;Iterator<String> highIterator,normalIterator;
+  ScanPreparation(int generation,boolean force){this.generation=generation;this.force=force;revision=libraryRevision;for(String key:categoryKeys())if(categoryEnabled(key))enabledCategories.add(key);for(Map.Entry<String,List<Playlist.Channel>> e:customChannels.entrySet())if(enabledCategories.contains(e.getKey()))custom.add(e.getValue());}
+  void collect(Playlist.Channel c,boolean scoped){
+   if(c==null||Playlist.ADULTS.equals(c.category))return;boolean uhd=Playlist.knownUhdChannel(c);if(!scoped&&!uhd&&!enabledCategories.contains(c.category))return;
+   if(uhd||c.geoTagged)high.addAll(c.urls);else normal.addAll(c.urls);
+  }
+  void prepareUrl(String url){
+   String key=healthKey(url);String saved=store.getString(key,"");boolean fresh=false;
+   if(!saved.isEmpty())try{int split=saved.indexOf(':');if(split>0){GeoAvailability.State state=GeoAvailability.State.valueOf(saved.substring(0,split));long t=Long.parseLong(saved.substring(split+1));fresh=state!=GeoAvailability.State.UNKNOWN&&now>=t&&now-t<healthTtl(state);if(fresh&&!playbackGeoStates.contains(url)){geoStates.put(url,state);healthTimes.put(url,t);}}}catch(RuntimeException ignored){}
+   if(!fresh&&!playbackGeoStates.contains(url)){geoStates.remove(url);healthTimes.remove(url);}
+   long checked=qualityStore.getLong("checked."+key,0L);
+   if(force||!fresh||(geoStates.get(url)==GeoAvailability.State.AVAILABLE&&verifiedHeight(url)==0&&(checked<=0||now-checked>=QUALITY_TTL)))work.add(url);
+  }
+  @Override public void run(){
+   if(destroyed||scanPlan!=this||generation!=geoGeneration)return;
+   if(revision!=libraryRevision){scanPlan=null;scanDeferred=true;updateScanStatus();scheduleBackgroundJobs();return;}
+   if(categoryBackgroundPaused||playlistRefreshBusy||healthPaused)return;
+   long deadline=android.os.SystemClock.uptimeMillis()+5;int count=0;
+   while(cursor<library.size()&&count<128&&android.os.SystemClock.uptimeMillis()<deadline){collect(library.get(cursor++),false);count++;}
+   while(cursor>=library.size()&&customGroup<custom.size()&&count<128&&android.os.SystemClock.uptimeMillis()<deadline){List<Playlist.Channel> list=custom.get(customGroup);if(customRow>=list.size()){customGroup++;customRow=0;continue;}collect(list.get(customRow++),true);count++;}
+   if(cursor>=library.size()&&customGroup>=custom.size()){
+    if(highIterator==null){highIterator=high.iterator();normalIterator=normal.iterator();}
+    while(count<128&&android.os.SystemClock.uptimeMillis()<deadline&&highIterator.hasNext()){prepareUrl(highIterator.next());count++;}
+    while(count<128&&android.os.SystemClock.uptimeMillis()<deadline&&!highIterator.hasNext()&&normalIterator.hasNext()){String url=normalIterator.next();if(!high.contains(url))prepareUrl(url);count++;}
+    if(!highIterator.hasNext()&&!normalIterator.hasNext()){scanPlan=null;high.clear();normal.clear();launchScan(generation,work);refreshGeoUi();return;}
+   }
+   handler.postDelayed(this,16);
+  }
+ }
  void scanGeoChannels(boolean force){
-  if(destroyed)return;if(categoryBackgroundPaused&&!force){scanDeferred=true;return;}scanDeferred=false;perfPhase("scan-start");saveHealthCache();final int generation=++geoGeneration;handler.removeCallbacks(drainScanResults);scanResults.clear();geoStates.clear();healthTimes.clear();playbackGeoStates.clear();
-  LinkedHashSet<String> urls=new LinkedHashSet<>();
-  for(Playlist.Channel c:channels)if(Playlist.knownUhdChannel(c))urls.addAll(c.urls);
-  for(String key:customChannels.keySet())if(categoryEnabled(key))for(Playlist.Channel c:customRows(key))if(!Playlist.ADULTS.equals(c.category))urls.addAll(c.urls);
-  for(Playlist.Channel c:channels)if(c.geoTagged&&categoryEnabled(c.category)&&!Playlist.ADULTS.equals(c.category))urls.addAll(c.urls);
-  for(Playlist.Channel c:channels)if(categoryEnabled(c.category)&&!Playlist.ADULTS.equals(c.category))urls.addAll(c.urls);
-  // Hidden categories are scanned when enabled, not on every library refresh.
-  android.content.SharedPreferences store=getSharedPreferences("stream-health-v3",0);long now=System.currentTimeMillis();
-  final ArrayList<String> work=new ArrayList<>();android.content.SharedPreferences qualityStore=getSharedPreferences("stream-quality-v1",0);
-  for(String url:urls){boolean fresh=false;try{String[] saved=store.getString(healthKey(url),"").split(":",2);GeoAvailability.State state=GeoAvailability.State.valueOf(saved[0]);long t=Long.parseLong(saved[1]);fresh=state!=GeoAvailability.State.UNKNOWN&&now>=t&&now-t<healthTtl(state);if(fresh){geoStates.put(url,state);healthTimes.put(url,t);}}catch(Exception ignored){}long checked=qualityStore.getLong("checked."+healthKey(url),0L);if(force||!fresh||(geoStates.get(url)==GeoAvailability.State.AVAILABLE&&verifiedHeight(url)==0&&(checked<=0||now-checked>=QUALITY_TTL)))work.add(url);}
-  geoPending=work.size();auditTotal=work.size();auditDone=0;auditRunning=!work.isEmpty();updateScanKeepAwake();
+  if(destroyed)return;if((categoryBackgroundPaused||playlistRefreshBusy||healthPaused)&&!force){scanDeferred=true;return;}
+  if(!force&&scanPlan!=null&&scanPlan.revision==libraryRevision){handler.removeCallbacks(scanPlan);handler.post(scanPlan);return;}
+  scanDeferred=false;perfPhase("scan-prepare");saveHealthCache();final int generation=++geoGeneration;handler.removeCallbacks(drainScanResults);if(scanPlan!=null)handler.removeCallbacks(scanPlan);scanResults.clear();geoPool.getQueue().clear();playbackGeoStates.clear();geoPending=0;auditDone=0;auditTotal=0;auditRunning=true;
+  scanPlan=new ScanPreparation(generation,force);updateScanStatus();handler.postDelayed(scanPlan,50);
+ }
+ void launchScan(int generation,ArrayList<String> work){
+  if(destroyed||generation!=geoGeneration)return;
+  geoPending=work.size();auditTotal=work.size();auditDone=0;auditRunning=!work.isEmpty();updateScanKeepAwake();perfPhase("scan-start");
   final java.util.concurrent.atomic.AtomicInteger index=new java.util.concurrent.atomic.AtomicInteger();
   for(int worker=0;worker<Math.min(SCAN_WORKERS,work.size());worker++){final int workerId=worker;geoPool.execute(()->{
    while(!Thread.currentThread().isInterrupted()&&generation==geoGeneration){
@@ -267,10 +300,10 @@ public class MainActivity extends Activity {
    geoPending=Math.max(0,geoPending-1);auditDone++;processed++;
   }
   if(processed>0){updateScanStatus();scheduleGeoRefresh();}
-  if(geoPending>0)handler.postDelayed(drainScanResults,250);else{auditRunning=false;updateScanKeepAwake();updateScanStatus();queueHealthSave();}
+  if(geoPending>0)handler.postDelayed(drainScanResults,250);else{auditRunning=false;updateScanKeepAwake();updateScanStatus();queueHealthSave();if(scanDeferred)scheduleBackgroundJobs();}
  }
  TextView scanSettingStatus;
- void updateScanStatus(){if(scanSettingStatus!=null)scanSettingStatus.setText(geoPending>0?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels");}
+ void updateScanStatus(){if(scanSettingStatus!=null)scanSettingStatus.setText(scanPlan!=null?"Preparing stream check…":geoPending>0?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels");}
 
  void recordPlaybackGeo(String url,GeoAvailability.State state){if(state==GeoAvailability.State.UNKNOWN)return;updateHealth(url,state);playbackGeoStates.add(url);if(playing&&current!=null&&playerTitle!=null)playerTitle.setText(displayName(current));scheduleGeoRefresh();}
  boolean networkConnected(){try{android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);android.net.NetworkInfo info=cm.getActiveNetworkInfo();return info!=null&&info.isConnected();}catch(Exception e){return false;}}
@@ -761,7 +794,7 @@ public class MainActivity extends Activity {
      if(refreshQueued){refreshQueued=false;String next=queuedRetry;queuedRetry=null;refresh(true,next);return;}
      if(channels.isEmpty()&&rejected.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");
      else if(playing)latestStatus=channels.size()+" channels";
-     if(geoPending==0)scanDeferred=true;guideDeferred=true;scheduleBackgroundJobs();
+     if(applied||geoPending==0)scanDeferred=true;guideDeferred=true;scheduleBackgroundJobs();if(scanPlan!=null&&!categoryBackgroundPaused){handler.removeCallbacks(scanPlan);handler.postDelayed(scanPlan,100);}
     });
    }
   }).start();
@@ -774,19 +807,19 @@ public class MainActivity extends Activity {
  void updatePlayerGuide(){if(playing&&current!=null&&playerGuide!=null){String v=guideFor(current);playerGuide.setText(v==null?"Guide: "+guideStatus:v);}}
  final Runnable guideRefresh=()->loadGuide();
  ExecutorService activeGuidePool;boolean guideManual=false;boolean guideDeferred=false,scanDeferred=false;volatile boolean categoryBackgroundPaused=false;
- int guideGeneration=0;long guideLastFinished=0;String guideActiveUrl="";
+ volatile int guideGeneration=0;long guideLastFinished=0;String guideActiveUrl="";
  void perfPhase(String phase){Runtime runtime=Runtime.getRuntime();android.util.Log.i("ToadTVPerf",phase+" heapMiB="+((runtime.totalMemory()-runtime.freeMemory())/1048576)+" maxMiB="+(runtime.maxMemory()/1048576)+" scanPending="+geoPending+" guideLoading="+guideLoading);}
- final Runnable autoScanTask=()->{if(!destroyed&&!healthPaused&&!categoryBackgroundPaused&&!refreshRunning&&scanDeferred)scanGeoChannels(false);};
+ final Runnable autoScanTask=()->{if(!destroyed&&!healthPaused&&!categoryBackgroundPaused&&!refreshRunning&&scanDeferred&&geoPending==0)scanGeoChannels(false);};
  final Runnable autoGuideTask=()->{if(!destroyed&&!healthPaused&&!playlistRefreshBusy&&!categoryBackgroundPaused&&guideDeferred)loadGuide(false);};
  void scheduleBackgroundJobs(){if(destroyed||healthPaused||categoryBackgroundPaused)return;handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);if(scanDeferred)handler.postDelayed(autoScanTask,5000);if(guideDeferred)handler.postDelayed(autoGuideTask,20000);}
  void pauseCategoryBackground(){
-  categoryBackgroundPaused=true;handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(drainScanResults);handler.removeCallbacks(guideRefresh);
+  categoryBackgroundPaused=true;if(scanPlan!=null)handler.removeCallbacks(scanPlan);handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(drainScanResults);handler.removeCallbacks(guideRefresh);
   if(guideLoading&&!guideManual&&activeGuidePool!=null){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;setGuideStatus(guide.isEmpty()?"Deferred while browsing":"Using previously loaded guide");}
   else if(!guideLoading)guideDeferred=true;
   updateScanKeepAwake();
  }
  void resumeCategoryBackground(){
-  categoryBackgroundPaused=false;updateScanKeepAwake();if(geoPending>0){handler.removeCallbacks(drainScanResults);handler.postDelayed(drainScanResults,1200);}
+  categoryBackgroundPaused=false;updateScanKeepAwake();if(scanPlan!=null){handler.removeCallbacks(scanPlan);handler.postDelayed(scanPlan,350);}if(geoPending>0){handler.removeCallbacks(drainScanResults);handler.postDelayed(drainScanResults,1200);}
   scheduleBackgroundJobs();
  }
  TextView guideSettingStatus;
@@ -805,9 +838,10 @@ public class MainActivity extends Activity {
   for(int i=0;i<feeds.length;i++){final int n=i;completion.submit(()->{try{return new AbstractMap.SimpleImmutableEntry<>(n,Guide.download(feeds[n],now,feeds.length==1||n==2?100:45));}catch(Exception e){android.util.Log.w("ToadTV","Guide "+names[n]+" failed",e);return new AbstractMap.SimpleImmutableEntry<Integer,Map<String,String>>(n,Collections.singletonMap("",e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}});}
   new Thread(()->{
    Map<String,String> entries=new HashMap<>();ArrayList<String> errors=new ArrayList<>();int done=0;final long deadline=android.os.SystemClock.elapsedRealtime()+210000L;
-   try{while(done<feeds.length){Future<Map.Entry<Integer,Map<String,String>>> f=completion.poll(Math.max(0,deadline-android.os.SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);if(f==null){errors.add("Remaining feeds timed out");break;}Map.Entry<Integer,Map<String,String>> result=f.get();done++;Map<String,String> data=result.getValue();if(data.containsKey(""))errors.add(names[result.getKey()]+": "+data.get(""));else if(data.isEmpty())errors.add(names[result.getKey()]+": no current entries");else entries.putAll(data);
+   try{while(done<feeds.length&&generation==guideGeneration&&!Thread.currentThread().isInterrupted()){long remaining=deadline-android.os.SystemClock.elapsedRealtime();if(remaining<=0){errors.add("Remaining feeds timed out");break;}Future<Map.Entry<Integer,Map<String,String>>> f=completion.poll(Math.min(1000,remaining),TimeUnit.MILLISECONDS);if(f==null)continue;Map.Entry<Integer,Map<String,String>> result=f.get();done++;Map<String,String> data=result.getValue();if(data.containsKey(""))errors.add(names[result.getKey()]+": "+data.get(""));else if(data.isEmpty())errors.add(names[result.getKey()]+": no current entries");else entries.putAll(data);
     final Map<String,String> partial=new HashMap<>(entries);final int progress=done;runOnUiThread(()->{if(destroyed||generation!=guideGeneration)return;guide=partial;guideMatches.clear();rowDetails.clear();setGuideStatus("Loading guides ("+progress+"/"+feeds.length+") • "+partial.size()+" entries");refreshGeoUi();});
    }}catch(Exception e){errors.add(e.getClass().getSimpleName());}finally{pool.shutdownNow();}
+   if(generation!=guideGeneration||Thread.currentThread().isInterrupted())return;
    final Map<String,String> ready=new HashMap<>(entries);final String issues=android.text.TextUtils.join("; ",errors);
    runOnUiThread(()->{if(destroyed||generation!=guideGeneration)return;guideLoading=false;activeGuidePool=null;guideLastFinished=android.os.SystemClock.elapsedRealtime();guide=ready;perfPhase("guide-finished");guideMatches.clear();rowDetails.clear();int matched=ready.size();setGuideStatus(ready.isEmpty()?"Unavailable: "+(issues.isEmpty()?"No current entries":issues):matched+" guide entries"+(issues.isEmpty()?"":" • Partial: "+issues));refreshGeoUi();handler.postDelayed(guideRefresh,900000L);});
   }).start();
@@ -958,8 +992,8 @@ public class MainActivity extends Activity {
  void info(){handler.removeCallbacks(hideOverlay);int i=Math.max(0,attempt);new AlertDialog.Builder(this).setTitle("Stream diagnostics").setMessage("Channel: "+displayName(current)+"\nID: "+current.id+"\nCategory: "+current.category+"\nOriginal group: "+current.group+"\nSource: "+Playlist.redact(current.urls.get(i))+"\nOrigin: "+streamOriginLabel(current,current.urls.get(i))+"\nResolution: "+streamResolutionLabel(current.urls.get(i))+"\nAvailable sources: "+current.urls.size()+"\nPlayback engine: Media3 ExoPlayer 1.8.0\nQuality cap: "+(qualityHeight==0?"Auto":qualityHeight+"p")+"\nReconnects: "+reconnections+"\nSource switches: "+sourceSwitches+"\nBuffered: "+(engine==null?0:engine.getTotalBufferedDuration()/1000)+"s\n"+playerStatus.getText()).setPositiveButton("OK",null).setOnDismissListener(d->showPlayerOverlay(false)).show();}
  void stopToHome(){healthPlaybackActive=false;handler.removeCallbacks(hideOverlay);if(fullscreen)setFullscreen(false);resumePlayback=false;playing=false;releaseEngine();video=null;playerFrame=null;playerTop=null;playerBottom=null;playButton=null;channelScreen();}
  @Override public void onBackPressed(){cancelCategoryBack();if(fullscreen)setFullscreen(false);else if(playing)stopToHome();else if(!browsingCategories)home();else super.onBackPressed();}
- @Override protected void onStart(){super.onStart();healthPaused=false;if(!channels.isEmpty()&&!categoryBackgroundPaused){guideDeferred=true;scheduleBackgroundJobs();}updateScanKeepAwake();if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
- @Override protected void onStop(){cancelCategoryBack();super.onStop();healthPaused=true;updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing){resumePlayback=engine==null||engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
+ @Override protected void onStart(){super.onStart();healthPaused=false;if(scanPlan!=null&&!categoryBackgroundPaused){handler.removeCallbacks(scanPlan);handler.postDelayed(scanPlan,350);}if(!channels.isEmpty()&&!categoryBackgroundPaused){guideDeferred=true;scheduleBackgroundJobs();}updateScanKeepAwake();if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
+ @Override protected void onStop(){cancelCategoryBack();super.onStop();healthPaused=true;if(scanPlan!=null)handler.removeCallbacks(scanPlan);updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing){resumePlayback=engine==null||engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
  @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){logos.evictAll();logoDark.clear();rowDetails.clear();guideMatches.clear();perfPhase("memory-pressure level="+level);}}
  @Override protected void onDestroy(){cancelCategoryCountJob();saveHealthCache();destroyed=true;++guideGeneration;if(activeGuidePool!=null){activeGuidePool.shutdownNow();activeGuidePool=null;}updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();scanResults.clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
