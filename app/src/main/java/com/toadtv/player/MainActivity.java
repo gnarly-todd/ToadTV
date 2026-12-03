@@ -511,7 +511,8 @@ public class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);settingsItems=new LinearLayout(this);settingsItems.setOrientation(1);scroll.addView(settingsItems,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   qualityHeight=prefs.getInt("qualityHeight",0);settingsTab="General";renderSettings();settingsDialog.setOnDismissListener(d->{settingsDialog=null;settingsItems=null;scanSettingStatus=null;guideSettingStatus=null;refreshSettingStatus=null;settingsTabs.clear();if("Settings".equals(activeNav))updateNav(previousTab);filter();});settingsDialog.show();updateScanKeepAwake();Window w=settingsDialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
  }
- static final int EXPORT_CHANNEL_EDITS=4101,IMPORT_CHANNEL_EDITS=4102;
+ static final int EXPORT_CHANNEL_EDITS=4101,IMPORT_CHANNEL_EDITS=4102,EXPORT_STORAGE_PERMISSION=4103;
+ boolean pendingLegacyExportPicker=false;
  static final String MANAGEMENT_FILENAME="ToadTV-channel-management.json";
  boolean managementIoBusy=false,managementReloadPending=false;
  final ExecutorService managementIo=Executors.newSingleThreadExecutor();
@@ -523,9 +524,66 @@ public class MainActivity extends Activity {
   if(managementIoBusy){Toast.makeText(this,"A backup operation is running",0).show();return;}
   new AlertDialog.Builder(this).setTitle("Export channel management").setItems(new String[]{"Choose where to save","Save to ToadTV backup folder"},(dialog,which)->{
    if(which==0){Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");intent.putExtra(Intent.EXTRA_TITLE,MANAGEMENT_FILENAME);
-    try{startActivityForResult(intent,EXPORT_CHANNEL_EDITS);return;}catch(ActivityNotFoundException|SecurityException ignored){}
+    try{startActivityForResult(intent,EXPORT_CHANNEL_EDITS);return;}catch(ActivityNotFoundException|SecurityException unavailable){showExportLocationPicker(true);return;}
    }exportManagement(null);
   }).show();
+ }
+ String managementExportName(){return "ToadTV-channel-management-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date())+".json";}
+ void showExportLocationPicker(boolean unavailable){
+  String title=unavailable?"System file picker unavailable":"Choose export location";
+  String[] options=Build.VERSION.SDK_INT>=29?new String[]{"Shared Downloads (choose subfolder and filename)","ToadTV backup folder (choose filename)"}:new String[]{"Browse shared storage folders","ToadTV backup folder (choose filename)"};
+  new AlertDialog.Builder(this).setTitle(title).setItems(options,(dialog,which)->{
+   if(which==1){try{showExportFilename(managementFolder());}catch(IOException e){managementError("Backup folder unavailable",e);}return;}
+   if(Build.VERSION.SDK_INT>=29)showSharedDownloadsExport();
+   else if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){pendingLegacyExportPicker=true;requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},EXPORT_STORAGE_PERMISSION);}
+   else openLegacyExportPicker();
+  }).setNegativeButton("Cancel",null).show();
+ }
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+  super.onRequestPermissionsResult(request,permissions,results);
+  if(request==EXPORT_STORAGE_PERMISSION&&pendingLegacyExportPicker){pendingLegacyExportPicker=false;if(destroyed)return;if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)openLegacyExportPicker();else new AlertDialog.Builder(this).setTitle("Storage permission denied").setMessage("Shared folders cannot be written without permission on this Fire OS version. No backup was saved.").setPositiveButton("Choose another location",(d,i)->showExportLocationPicker(false)).setNegativeButton("Cancel",null).show();}
+ }
+ void openLegacyExportPicker(){File root=Environment.getExternalStorageDirectory();if(root==null||!root.isDirectory()){new AlertDialog.Builder(this).setTitle("Shared storage unavailable").setMessage("Choose another location. No file was saved.").setPositiveButton("Choose location",(d,i)->showExportLocationPicker(false)).setNegativeButton("Cancel",null).show();return;}browseExportFolder(root,root);}
+ void browseExportFolder(File root,File folder){
+  if(destroyed)return;
+  try{
+   final File base=root.getCanonicalFile(),current=folder.getCanonicalFile();if(!current.equals(base)&&!current.getPath().startsWith(base.getPath()+File.separator))throw new IOException("Folder outside shared storage");
+   File[] children=current.listFiles(File::isDirectory);ArrayList<File> dirs=new ArrayList<>();if(children!=null)for(File child:children)if(!child.isHidden())dirs.add(child);
+   Collections.sort(dirs,(x,y)->x.getName().compareToIgnoreCase(y.getName()));
+   ArrayList<String> labels=new ArrayList<>();labels.add("Save in this folder");labels.add("Create a new folder");boolean parent=!current.equals(base);if(parent)labels.add(".. (Parent folder)");
+   for(File dir:dirs)labels.add(dir.getName()+"/");
+   new AlertDialog.Builder(this).setTitle(current.getAbsolutePath()).setItems(labels.toArray(new String[0]),(dialog,which)->{
+    if(which==0){showExportFilename(current);return;}
+    if(which==1){EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Folder name");AlertDialog create=new AlertDialog.Builder(this).setTitle("New folder").setView(name).setPositiveButton("Create",null).setNegativeButton("Cancel",(d,i)->browseExportFolder(base,current)).create();create.setOnShowListener(d->create.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{String value=safePathComponent(name.getText().toString());File next=new File(current,value);if(!next.isDirectory()&&!next.mkdir())throw new IOException("Folder not writable");create.dismiss();browseExportFolder(base,next);}catch(Exception e){name.setError("Use a valid, writable folder name");}}));create.show();return;}
+    if(parent&&which==2){browseExportFolder(base,current.getParentFile());return;}
+    browseExportFolder(base,dirs.get(which-(parent?3:2)));
+   }).setNegativeButton("Cancel",null).show();
+  }catch(IOException|SecurityException e){new AlertDialog.Builder(this).setTitle("Cannot browse folder").setMessage("No backup was saved. Choose another location.").setPositiveButton("Choose location",(d,i)->showExportLocationPicker(false)).setNegativeButton("Cancel",null).show();}
+ }
+ static String safePathComponent(String raw){String name=raw.trim();if(name.isEmpty()||name.equals(".")||name.equals("..")||name.length()>180||name.matches(".*[\\\\/:*?\"<>|\\p{Cntrl}].*"))throw new IllegalArgumentException("Invalid file or folder name");return name;}
+ String safeBackupFilename(String raw){String name=safePathComponent(raw);return name.toLowerCase(Locale.ROOT).endsWith(".json")?name:name+".json";}
+ void showExportFilename(File folder){
+  EditText name=new EditText(this);name.setSingleLine(true);name.setText(managementExportName());name.setSelectAllOnFocus(true);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Save channel backup").setMessage(folder.getAbsolutePath()).setView(name).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
+  dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{File file=new File(folder,safeBackupFilename(name.getText().toString()));if(file.exists()){new AlertDialog.Builder(this).setTitle("Replace existing backup?").setMessage(file.getName()).setPositiveButton("Replace",(x,y)->{dialog.dismiss();exportManagementTo(null,file,null,null);}).setNegativeButton("Cancel",null).show();}else{dialog.dismiss();exportManagementTo(null,file,null,null);}}catch(IllegalArgumentException e){name.setError("Enter a valid JSON filename");}}));dialog.show();
+ }
+ void showSharedDownloadsExport(){
+  LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(20),dp(8),dp(20),dp(12));
+  form.addView(secondary("Location: shared Downloads",14));EditText sub=new EditText(this);sub.setSingleLine(true);sub.setHint("Optional subfolder (e.g. ToadTV)");form.addView(sub);
+  form.addView(secondary("File name",14));EditText name=new EditText(this);name.setSingleLine(true);name.setText(managementExportName());form.addView(name);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Choose shared download location").setView(form).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create();
+  dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String filename,relative=Environment.DIRECTORY_DOWNLOADS+"/";try{filename=safeBackupFilename(name.getText().toString());}catch(IllegalArgumentException e){name.setError("Enter a valid JSON filename");return;}try{String folder=sub.getText().toString().trim();if(!folder.isEmpty()){for(String part:folder.split("/",-1))relative+=safePathComponent(part)+"/";}}catch(IllegalArgumentException e){sub.setError("Enter valid subfolder names");return;}dialog.dismiss();exportManagementTo(null,null,relative,filename);}));dialog.show();
+ }
+ @android.annotation.TargetApi(29) static final class SharedDownloadsApi29 {
+  static String write(ContentResolver resolver,byte[] bytes,String relative,String filename)throws IOException{
+   ContentValues values=new ContentValues();values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,filename);values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,"application/json");values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,relative);values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+   Uri uri=resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);if(uri==null)throw new IOException("Cannot create shared download");
+   boolean success=false;try{try(OutputStream output=resolver.openOutputStream(uri,"w")){if(output==null)throw new IOException("Cannot open shared download");output.write(bytes);output.flush();}
+    values.clear();values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);if(resolver.update(uri,values,null,null)<1)throw new IOException("Cannot finalize shared download");success=true;
+    try(android.database.Cursor cursor=resolver.query(uri,new String[]{android.provider.MediaStore.MediaColumns.DISPLAY_NAME,android.provider.MediaStore.MediaColumns.RELATIVE_PATH},null,null,null)){if(cursor!=null&&cursor.moveToFirst())return cursor.getString(1)+cursor.getString(0);}catch(RuntimeException ignored){}
+    return relative+filename;
+   }finally{if(!success)try{resolver.delete(uri,null,null);}catch(RuntimeException ignored){}}
+  }
  }
  void chooseManagementImport(){
   if(managementIoBusy){Toast.makeText(this,"A backup operation is running",0).show();return;}
@@ -571,12 +629,14 @@ public class MainActivity extends Activity {
    if(fields.isEmpty())throw new IOException("Empty channel override");parsed.put(id,fields);
   }return parsed;
  }
- void exportManagement(Uri uri){
+ void exportManagement(Uri uri){exportManagementTo(uri,null,null,null);}
+ void exportManagementTo(Uri uri,File selectedFile,String relative,String filename){
   if(managementIoBusy||destroyed)return;managementIoBusy=true;final Map<String,?> saved=prefs.getAll();
   managementIo.execute(()->{try{
    byte[] bytes=encodeManagement(saved);int count=ChannelManagement.collect(saved).size();String location;
-   if(uri!=null){try(OutputStream output=getContentResolver().openOutputStream(uri,"w")){if(output==null)throw new IOException("Cannot create document");output.write(bytes);output.flush();}location="Selected document";}
-   else{File folder=managementFolder();String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date());File file=new File(folder,"ToadTV-channel-management-"+stamp+".json");android.util.AtomicFile atomic=new android.util.AtomicFile(file);FileOutputStream output=null;try{output=atomic.startWrite();output.write(bytes);atomic.finishWrite(output);}catch(IOException e){if(output!=null)atomic.failWrite(output);throw e;}location=file.getAbsolutePath();}
+   if(uri!=null){try(OutputStream output=getContentResolver().openOutputStream(uri,"w")){if(output==null)throw new IOException("Cannot create document");output.write(bytes);output.flush();}location=uri.toString();}
+   else if(relative!=null&&Build.VERSION.SDK_INT>=29){location=SharedDownloadsApi29.write(getContentResolver(),bytes,relative,filename);}
+   else{File file=selectedFile!=null?selectedFile:new File(managementFolder(),managementExportName());android.util.AtomicFile atomic=new android.util.AtomicFile(file);FileOutputStream output=null;try{output=atomic.startWrite();output.write(bytes);atomic.finishWrite(output);}catch(IOException e){if(output!=null)atomic.failWrite(output);throw e;}location=file.getAbsolutePath();}
    final String message=count+" edited channels exported.\n\n"+location;runOnUiThread(()->{managementIoBusy=false;if(!destroyed)new AlertDialog.Builder(this).setTitle("Export complete").setMessage(message).setPositiveButton("OK",null).show();});
   }catch(Exception e){managementError("Export failed",e);}});
  }
@@ -591,7 +651,7 @@ public class MainActivity extends Activity {
    });
   }catch(Exception e){managementError("Import failed",e);}});
  }
- void managementError(String title,Exception error){android.util.Log.w("ToadTV","Channel backup operation failed: "+error.getClass().getSimpleName());runOnUiThread(()->{managementIoBusy=false;if(!destroyed)new AlertDialog.Builder(this).setTitle(title).setMessage("The file could not be read, written or validated. No channel edits were changed.").setPositiveButton("OK",null).show();});}
+ void managementError(String title,Exception error){android.util.Log.w("ToadTV","Channel backup operation failed: "+error.getClass().getSimpleName());runOnUiThread(()->{managementIoBusy=false;if(!destroyed)new AlertDialog.Builder(this).setTitle(title).setMessage("The file could not be read, written or validated. No channel edits were changed. Check the selected location and permissions.").setPositiveButton("OK",null).show();});}
  void applyManagementImport(Map<String,String> changes,boolean replace,int count){
   SharedPreferences.Editor edit=prefs.edit();if(replace)for(String key:prefs.getAll().keySet())if(ChannelManagement.isOverride(key))edit.remove(key);
   for(Map.Entry<String,String> e:changes.entrySet())edit.putString(e.getKey(),e.getValue());

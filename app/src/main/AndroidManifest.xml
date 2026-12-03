@@ -2,6 +2,8 @@
  <uses-sdk android:minSdkVersion="22" android:targetSdkVersion="32"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+ <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
  <uses-feature android:name="android.software.leanback" android:required="false"/>
  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
  <application android:label="ToadTV" android:icon="@drawable/toad_mark" android:banner="@drawable/toad_banner" android:theme="@style/ToadTheme" android:usesCleartextTraffic="true" android:allowBackup="false" android:supportsRtl="true">
