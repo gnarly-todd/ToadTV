@@ -511,6 +511,95 @@ public class MainActivity extends Activity {
   ScrollView scroll=new ScrollView(this);settingsItems=new LinearLayout(this);settingsItems.setOrientation(1);scroll.addView(settingsItems,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   qualityHeight=prefs.getInt("qualityHeight",0);settingsTab="General";renderSettings();settingsDialog.setOnDismissListener(d->{settingsDialog=null;settingsItems=null;scanSettingStatus=null;guideSettingStatus=null;refreshSettingStatus=null;settingsTabs.clear();if("Settings".equals(activeNav))updateNav(previousTab);filter();});settingsDialog.show();updateScanKeepAwake();Window w=settingsDialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
  }
+ static final int EXPORT_CHANNEL_EDITS=4101,IMPORT_CHANNEL_EDITS=4102;
+ static final String MANAGEMENT_FILENAME="ToadTV-channel-management.json";
+ boolean managementIoBusy=false,managementReloadPending=false;
+ final ExecutorService managementIo=Executors.newSingleThreadExecutor();
+ File managementFolder()throws IOException{
+  File folder=getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);if(folder==null)folder=new File(getFilesDir(),"channel-backups");
+  if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Backup folder unavailable");return folder;
+ }
+ void chooseManagementExport(){
+  if(managementIoBusy){Toast.makeText(this,"A backup operation is running",0).show();return;}
+  new AlertDialog.Builder(this).setTitle("Export channel management").setItems(new String[]{"Choose where to save","Save to ToadTV backup folder"},(dialog,which)->{
+   if(which==0){Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("application/json");intent.putExtra(Intent.EXTRA_TITLE,MANAGEMENT_FILENAME);
+    try{startActivityForResult(intent,EXPORT_CHANNEL_EDITS);return;}catch(ActivityNotFoundException|SecurityException ignored){}
+   }exportManagement(null);
+  }).show();
+ }
+ void chooseManagementImport(){
+  if(managementIoBusy){Toast.makeText(this,"A backup operation is running",0).show();return;}
+  new AlertDialog.Builder(this).setTitle("Import channel management").setItems(new String[]{"Choose a JSON file","Import from local backup path"},(dialog,which)->{
+   if(which==0){Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");try{startActivityForResult(intent,IMPORT_CHANNEL_EDITS);return;}catch(ActivityNotFoundException|SecurityException ignored){Intent fallback=new Intent(Intent.ACTION_GET_CONTENT);fallback.addCategory(Intent.CATEGORY_OPENABLE);fallback.setType("*/*");try{startActivityForResult(fallback,IMPORT_CHANNEL_EDITS);return;}catch(ActivityNotFoundException|SecurityException unavailable){}}}
+   localManagementImport();
+  }).show();
+ }
+ void localManagementImport(){
+  try{
+   File folder=managementFolder();File[] available=folder.listFiles((dir,name)->name.startsWith("ToadTV-channel-management")&&name.endsWith(".json"));
+   ArrayList<File> files=new ArrayList<>();if(available!=null)files.addAll(Arrays.asList(available));Collections.sort(files,(x,y)->Long.compare(y.lastModified(),x.lastModified()));
+   if(files.size()>30)files.subList(30,files.size()).clear();
+   ArrayList<String> labels=new ArrayList<>();for(File file:files)labels.add(file.getName());labels.add("Enter another file path");
+   new AlertDialog.Builder(this).setTitle("Local channel backups").setItems(labels.toArray(new String[0]),(d,i)->{if(i<files.size())importManagement(null,files.get(i));else{
+    EditText path=new EditText(this);path.setSingleLine(true);path.setText(new File(folder,MANAGEMENT_FILENAME).getAbsolutePath());path.setSelectAllOnFocus(true);
+    new AlertDialog.Builder(this).setTitle("Import JSON file").setMessage("Enter a readable local file path. You can copy a backup into the ToadTV backup folder using ADB.").setView(path).setPositiveButton("Import",(x,y)->{String value=path.getText().toString().trim();if(!value.isEmpty())importManagement(null,new File(value));}).setNegativeButton("Cancel",null).show();
+   }}).setNegativeButton("Cancel",null).show();
+  }catch(IOException e){Toast.makeText(this,"Backup folder unavailable",Toast.LENGTH_LONG).show();}
+ }
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(result!=RESULT_OK||data==null||data.getData()==null)return;
+  if(request==EXPORT_CHANNEL_EDITS)exportManagement(data.getData());else if(request==IMPORT_CHANNEL_EDITS)importManagement(data.getData(),null);
+ }
+ byte[] encodeManagement(Map<String,?> saved)throws Exception{
+  Map<String,Map<String,String>> rows=ChannelManagement.collect(saved);org.json.JSONArray channelsJson=new org.json.JSONArray();
+  for(Map.Entry<String,Map<String,String>> row:rows.entrySet()){org.json.JSONObject item=new org.json.JSONObject();item.put("id",row.getKey());for(String field:ChannelManagement.FIELDS)if(row.getValue().containsKey(field))item.put(field,row.getValue().get(field));channelsJson.put(item);}
+  org.json.JSONObject rootJson=new org.json.JSONObject();rootJson.put("format",ChannelManagement.FORMAT);rootJson.put("version",ChannelManagement.VERSION);rootJson.put("channels",channelsJson);
+  byte[] bytes=rootJson.toString(2).getBytes(StandardCharsets.UTF_8);if(bytes.length>ChannelManagement.MAX_BYTES)throw new IOException("Backup exceeds 4 MB");return bytes;
+ }
+ Map<String,Map<String,String>> decodeManagement(InputStream input)throws Exception{
+  if(input==null)throw new IOException("Cannot open file");
+  ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;while((n=input.read(buf))!=-1){if(out.size()+n>ChannelManagement.MAX_BYTES)throw new IOException("Backup exceeds 4 MB");out.write(buf,0,n);}
+  String content=new String(out.toByteArray(),StandardCharsets.UTF_8);if(content.startsWith("\ufeff"))content=content.substring(1);
+  org.json.JSONTokener tokener=new org.json.JSONTokener(content);Object rootValue=tokener.nextValue();if(!(rootValue instanceof org.json.JSONObject)||tokener.nextClean()!=0)throw new IOException("Invalid backup JSON");
+  org.json.JSONObject doc=(org.json.JSONObject)rootValue;
+  if(!ChannelManagement.FORMAT.equals(doc.opt("format"))||!(doc.opt("version") instanceof Number)||((Number)doc.opt("version")).doubleValue()!=ChannelManagement.VERSION)throw new IOException("Unsupported ToadTV backup format or version");
+  org.json.JSONArray rows=doc.getJSONArray("channels");if(rows.length()>ChannelManagement.MAX_CHANNELS)throw new IOException("Too many edited channels");
+  Map<String,Map<String,String>> parsed=new LinkedHashMap<>();
+  for(int i=0;i<rows.length();i++){org.json.JSONObject item=rows.getJSONObject(i);Object identity=item.opt("id");if(!(identity instanceof String))throw new IOException("Missing channel identifier");String id=(String)identity;ChannelManagement.validateId(id);if(parsed.containsKey(id))throw new IOException("Duplicate channel identifier");Map<String,String> fields=new LinkedHashMap<>();
+   Iterator<String> keys=item.keys();while(keys.hasNext()){String field=keys.next();if("id".equals(field))continue;Object v=item.opt(field);if(!(v instanceof String))throw new IOException("Invalid channel override");ChannelManagement.validateField(field,(String)v);fields.put(field,(String)v);}
+   if(fields.isEmpty())throw new IOException("Empty channel override");parsed.put(id,fields);
+  }return parsed;
+ }
+ void exportManagement(Uri uri){
+  if(managementIoBusy||destroyed)return;managementIoBusy=true;final Map<String,?> saved=prefs.getAll();
+  managementIo.execute(()->{try{
+   byte[] bytes=encodeManagement(saved);int count=ChannelManagement.collect(saved).size();String location;
+   if(uri!=null){try(OutputStream output=getContentResolver().openOutputStream(uri,"w")){if(output==null)throw new IOException("Cannot create document");output.write(bytes);output.flush();}location="Selected document";}
+   else{File folder=managementFolder();String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",Locale.US).format(new Date());File file=new File(folder,"ToadTV-channel-management-"+stamp+".json");android.util.AtomicFile atomic=new android.util.AtomicFile(file);FileOutputStream output=null;try{output=atomic.startWrite();output.write(bytes);atomic.finishWrite(output);}catch(IOException e){if(output!=null)atomic.failWrite(output);throw e;}location=file.getAbsolutePath();}
+   final String message=count+" edited channels exported.\n\n"+location;runOnUiThread(()->{managementIoBusy=false;if(!destroyed)new AlertDialog.Builder(this).setTitle("Export complete").setMessage(message).setPositiveButton("OK",null).show();});
+  }catch(Exception e){managementError("Export failed",e);}});
+ }
+ void importManagement(Uri uri,File file){
+  if(managementIoBusy||destroyed)return;managementIoBusy=true;
+  managementIo.execute(()->{try(InputStream input=uri!=null?getContentResolver().openInputStream(uri):new FileInputStream(file)){
+   Map<String,Map<String,String>> rows=decodeManagement(input);Map<String,String> changes=ChannelManagement.flatten(rows);
+   runOnUiThread(()->{managementIoBusy=false;if(destroyed)return;
+    new AlertDialog.Builder(this).setTitle("Import "+rows.size()+" edited channels").setMessage("Merge: add these changes and overwrite matching fields only.\n\nReplace: remove all existing channel-management edits and use this backup instead.\n\nPlaylist sources, favorites, passwords and parental PIN remain unchanged. Edits for missing channels are kept for future loads.").setItems(new String[]{"Merge changes (recommended)","Replace all channel edits"},(d,i)->{
+     if(i==0)applyManagementImport(changes,false,rows.size());else new AlertDialog.Builder(this).setTitle("Replace all channel edits?").setMessage("This removes saved category, title and location changes that are not in this file. Other settings stay intact.").setPositiveButton("Replace",(x,y)->applyManagementImport(changes,true,rows.size())).setNegativeButton("Cancel",null).show();
+    }).setNegativeButton("Cancel",null).show();
+   });
+  }catch(Exception e){managementError("Import failed",e);}});
+ }
+ void managementError(String title,Exception error){android.util.Log.w("ToadTV","Channel backup operation failed: "+error.getClass().getSimpleName());runOnUiThread(()->{managementIoBusy=false;if(!destroyed)new AlertDialog.Builder(this).setTitle(title).setMessage("The file could not be read, written or validated. No channel edits were changed.").setPositiveButton("OK",null).show();});}
+ void applyManagementImport(Map<String,String> changes,boolean replace,int count){
+  SharedPreferences.Editor edit=prefs.edit();if(replace)for(String key:prefs.getAll().keySet())if(ChannelManagement.isOverride(key))edit.remove(key);
+  for(Map.Entry<String,String> e:changes.entrySet())edit.putString(e.getKey(),e.getValue());
+  // Preserve the existing parental PIN and category visibility settings.
+  ++editRevision;++libraryRevision;edit.apply();managementReloadPending=true;
+  Toast.makeText(this,count+" channel edits imported; updating saved library",Toast.LENGTH_LONG).show();
+  refresh(false);
+ }
  void settingRow(String label,String description,Runnable action){
   LinearLayout item=row();item.setPadding(dp(14),dp(10),dp(14),dp(10));item.setBackground(interactive(CARD,false));item.setFocusable(true);item.setClickable(true);item.setMinimumHeight(dp(66));
   LinearLayout words=new LinearLayout(this);words.setOrientation(1);words.addView(heading(label,16));TextView descriptionView=secondary(description,13);words.addView(descriptionView);if("Refresh program guide".equals(label))guideSettingStatus=descriptionView;if("Stream health check".equals(label))scanSettingStatus=descriptionView;if("Refresh channels".equals(label))refreshSettingStatus=descriptionView;item.addView(words,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=heading("›",24);arrow.setTextColor(ACCENT);item.addView(arrow);item.setOnClickListener(v->action.run());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);settingsItems.addView(item,p);
@@ -523,6 +612,8 @@ public class MainActivity extends Activity {
    settingRow("Start in fullscreen",prefs.getBoolean("autoFullscreen",false)?"On":"Off",()->{prefs.edit().putBoolean("autoFullscreen",!prefs.getBoolean("autoFullscreen",false)).apply();renderSettings();});
    settingRow("Playback controls","Select or tap to reveal controls in fullscreen. Back exits fullscreen.",()->new AlertDialog.Builder(this).setTitle("Playback controls").setMessage("Menu toggles fullscreen. Select or tap the video to show controls. Back exits fullscreen, then returns to the channel list.").setPositiveButton("OK",null).show());break;
   case "Categories":
+   settingRow("Export channel management","Save category moves, titles, cities and states to a JSON file",()->chooseManagementExport());
+   settingRow("Import channel management","Merge or replace saved channel edits from a JSON file",()->chooseManagementImport());
    settingsItems.addView(secondary("Enabled categories remain visible even when no channels are available.",13));
    for(String name:categoryKeys()){Switch toggle=new Switch(this);toggle.setText(categoryTitle(name));toggle.setTextColor(FG);toggle.setTextSize(16);toggle.setPadding(dp(14),dp(10),dp(14),dp(10));toggle.setMinHeight(dp(56));toggle.setBackground(interactive(CARD,false));toggle.setFocusable(true);toggle.setChecked(categoryEnabled(name));toggle.setOnCheckedChangeListener((button,checked)->{prefs.edit().putBoolean("category.visible."+name,checked).apply();if(!checked&&Playlist.ADULTS.equals(name))adultsUnlocked=false;if(checked&&!Playlist.ADULTS.equals(name)&&!loading)scanGeoChannels(false);if(!checked&&!browsingCategories&&!onlyFav&&!globalSearch&&name.equals(category)&&!playing)home();else filter();});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(6);settingsItems.addView(toggle,lp);}break;
   case "Appearance":
@@ -702,7 +793,7 @@ public class MainActivity extends Activity {
  boolean publishPreparedLibrary(PreparedLibrary ready,boolean clear){
   if(ready==null||(!clear&&!usableLibrary(ready.raw)))return false;
   // Preferences can change while an independent snapshot is being prepared.
-  if(ready.editRevision!=editRevision){refreshQueued=true;queuedRetry=null;android.util.Log.i("ToadTVPerf","Discarded stale library indexes after edit");return false;}
+  if(ready.editRevision!=editRevision){if(!managementReloadPending){refreshQueued=true;queuedRetry=null;}android.util.Log.i("ToadTVPerf","Discarded stale library indexes after edit");return false;}
   long start=android.os.SystemClock.uptimeMillis();++libraryRevision;
   advertisedFormats=ready.formats;originalCategories=ready.originals;originalAccepted=ready.raw.get(0);originalRejected=ready.raw.get(1);channels=ready.accepted;rejected=ready.excluded;categoryIndex=ready.categories;customChannels=ready.custom;localProjection=ready.projection;
   displayNames.clear();cleanDisplayNames.clear();rowDetails.clear();guideMatches.clear();
@@ -740,9 +831,10 @@ public class MainActivity extends Activity {
    else{if(!refreshQueued)queuedRetry=retryUrl;else if(!java.util.Objects.equals(queuedRetry,retryUrl))queuedRetry=null;refreshQueued=true;Toast.makeText(this,"Full refresh will start after the current check",0).show();}
    updateRefreshUi();
   }return;}
+  final boolean managementOnly=managementReloadPending&&!force;managementReloadPending=false;
   refreshRunning=true;activeRefreshForce=force;activeRefreshRetry=retryUrl;activeRefreshSignature=signature;loading=channels.isEmpty()&&rejected.isEmpty();logoFailed.clear();
   final long refreshStarted=android.os.SystemClock.elapsedRealtime();final boolean havePublishedLibrary=!configChanged&&publishedCustomUrls!=null&&publishedPublicSources!=null&&!channels.isEmpty();
-  refreshPhase=force?"Starting playlist refresh…":"Loading saved channels…";pendingPlaylists.clear();pendingPlaylists.addAll(urls);playlistTotal=urls.size();playlistDone=0;if(loading)latestStatus="Loading saved channels…";updateRefreshUi();
+  refreshPhase=managementOnly?"Applying imported channel edits…":force?"Starting playlist refresh…":"Loading saved channels…";pendingPlaylists.clear();pendingPlaylists.addAll(urls);playlistTotal=urls.size();playlistDone=0;if(loading)latestStatus="Loading saved channels…";updateRefreshUi();
   // Do not compete with guide downloads or start another health check during refresh.
   handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(guideRefresh);
   if(guideLoading&&!guideManual&&activeGuidePool!=null){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;}
@@ -761,6 +853,7 @@ public class MainActivity extends Activity {
       if(!raw.isEmpty()){cached=processLibrary(raw,false);if(usableLibrary(cached)){boolean saved=saveLibrary(signature,cached);if(saved){SharedPreferences.Editor edit=prefs.edit().putStringSet(coverageKey,cachedCoverage);if(allFresh)edit.putLong(attemptKey,oldest);edit.apply();}final PreparedLibrary ready=prepareLibrary(cached);runOnUiThread(()->{if(!destroyed&&customSnapshot.equals(activeCustomUrls())&&en.equals(enabled())&&publishPreparedLibrary(ready,false)){publishedCustomUrls=new ArrayList<>(customSnapshot);publishedPublicSources=new HashSet<>(en);}});published=true;}}
      }
      long last=prefs.getLong(attemptKey,0L),now=System.currentTimeMillis();
+     if(managementOnly&&published)return;
      if(!force&&published&&last>0&&now>=last&&now-last<LIBRARY_TTL&&hasPlaylistDiagnostics(urls))return;
     }
     // Do not retry broken sources on every launch. Manual refresh always bypasses the interval.
@@ -799,9 +892,10 @@ public class MainActivity extends Activity {
    finally{
     PreparedLibrary prepared=null;try{if(result==null&&configChanged)result=readLibrary(signature);if(result!=null)prepared=prepareLibrary(result);}catch(RuntimeException e){android.util.Log.e("ToadTV","Library preparation failed",e);errs.add("Library refresh failed");}final PreparedLibrary ready=prepared;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}final int checkedSources=sourceResults.size();int failuresCount=0;for(SourceResult source:sourceResults.values())if(source.failed)failuresCount++;final int failedSources=failuresCount;sourceResults.clear();
     runOnUiThread(()->{if(destroyed)return;loading=false;refreshRunning=false;playlistRefreshBusy=false;refreshPhase="";pendingPlaylists.clear();playlistTotal=0;playlistDone=0;if(!customSnapshot.equals(activeCustomUrls())||!en.equals(enabled())){refreshQueued=false;queuedRetry=null;refresh(true);return;}failures=errors;if(checkedSources==0&&failures.isEmpty())for(String url:urls)if(prefs.getBoolean(playlistResultKey(url)+".failed",false))failures.add(sourceLabel(url)+": "+playlistStatus(url));boolean customChanged=(publishedCustomUrls!=null&&!publishedCustomUrls.equals(customSnapshot))||(publishedPublicSources!=null&&!publishedPublicSources.equals(en));boolean applied=ready!=null&&publishPreparedLibrary(ready,urls.isEmpty()||customChanged);if(applied){publishedCustomUrls=new ArrayList<>(customSnapshot);publishedPublicSources=new HashSet<>(en);}else refreshGeoUi();
-     if(force&&applied&&!playing&&!browsingCategories&&list!=null)requestManualListRefresh();
+     if((force||managementOnly)&&!playing&&!browsingCategories&&list!=null)requestManualListRefresh();
      int checked=checkedSources;int failedCount=failedSources;long seconds=(android.os.SystemClock.elapsedRealtime()-refreshStarted)/1000;lastRefreshResult=checked==0&&errors.isEmpty()?"Saved channels loaded":errors.contains("Library refresh failed")?"Refresh incomplete • saved channels retained":"Last refresh: "+checked+" playlists • "+failedCount+" failed • "+seconds+"s";prefs.edit().putLong("lastPlaylistRefresh",System.currentTimeMillis()).apply();updateRefreshUi();if(force)Toast.makeText(this,lastRefreshResult,Toast.LENGTH_LONG).show();android.util.Log.i("ToadTVPerf",lastRefreshResult);
      if(refreshQueued){refreshQueued=false;String next=queuedRetry;queuedRetry=null;refresh(true,next);return;}
+     if(managementReloadPending){refresh(false);return;}
      if(channels.isEmpty()&&rejected.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");
      else if(playing)latestStatus=channels.size()+" channels";
      if(applied||geoPending==0)scanDeferred=true;guideDeferred=true;scheduleBackgroundJobs();if(scanPlan!=null&&!categoryBackgroundPaused){handler.removeCallbacks(scanPlan);handler.postDelayed(scanPlan,100);}
@@ -1005,5 +1099,5 @@ public class MainActivity extends Activity {
  @Override protected void onStart(){super.onStart();healthPaused=false;if(scanPlan!=null&&!categoryBackgroundPaused){handler.removeCallbacks(scanPlan);handler.postDelayed(scanPlan,350);}if(!channels.isEmpty()&&!categoryBackgroundPaused){guideDeferred=true;scheduleBackgroundJobs();}updateScanKeepAwake();if(playing&&resumePlayback){resumePlayback=false;tryStream();showPlayerOverlay(false);}}
  @Override protected void onStop(){cancelCategoryBack();super.onStop();healthPaused=true;if(scanPlan!=null)handler.removeCallbacks(scanPlan);updateScanKeepAwake();handler.removeCallbacks(hideOverlay);if(playing){resumePlayback=engine==null||engine.getPlayWhenReady();releaseEngine();playerStatus.setText("Playback stopped • Play to reconnect");}}
  @Override public void onTrimMemory(int level){super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW){logos.evictAll();logoDark.clear();rowDetails.clear();guideMatches.clear();perfPhase("memory-pressure level="+level);}}
- @Override protected void onDestroy(){cancelCategoryCountJob();saveHealthCache();destroyed=true;++guideGeneration;if(activeGuidePool!=null){activeGuidePool.shutdownNow();activeGuidePool=null;}updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();++geoGeneration;geoPool.shutdownNow();scanResults.clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+ @Override protected void onDestroy(){cancelCategoryCountJob();saveHealthCache();destroyed=true;++guideGeneration;if(activeGuidePool!=null){activeGuidePool.shutdownNow();activeGuidePool=null;}updateScanKeepAwake();resumePlayback=false;releaseEngine();logoPool.shutdownNow();managementIo.shutdownNow();++geoGeneration;geoPool.shutdownNow();scanResults.clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
