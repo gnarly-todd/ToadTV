@@ -67,11 +67,11 @@ public class MainActivity extends Activity {
  void setupSearch(EditText field){field.setSingleLine(true);field.setTextColor(FG);field.setHintTextColor(MUTED);field.setTextSize(16);field.setPadding(dp(14),dp(8),dp(14),dp(8));field.setBackground(interactive(CARD,false));field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);}
  void home(){
   final long homeStart=android.os.SystemClock.uptimeMillis();cancelCategoryCountJob();handler.removeCallbacks(manualListRefresh);cancelCategoryBack();handler.removeCallbacks(refreshAfterScroll);handler.removeCallbacks(resumeScanAfterScroll);listScrolling=false;scrollingScanPause=false;adultsUnlocked=false;playing=false;browsingCategories=true;onlyFav=false;globalSearch=false;query="";selected=0;selectedChannelKey=null;list=null;search=null;shown=Collections.emptyList();emptyMessage=null;rowDetails.clear();
-  root=column();setContentView(root);nav("Home");root.addView(heading("Browse by category",24));status=secondary(latestStatus.isEmpty()?"Loading channel library…":latestStatus,13);root.addView(status);
+  root=column();setContentView(root);nav("Home");root.addView(heading("Browse by category",24));status=secondary(latestStatus.isEmpty()?"Loading channel library…":latestStatus,13);status.setPadding(dp(10),dp(6),dp(10),dp(6));status.setFocusable(false);status.setClickable(false);root.addView(status);
   categoryGrid=new GridView(this);categoryGrid.setNumColumns(categoryColumns());categoryGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);categoryGrid.setHorizontalSpacing(dp(9));categoryGrid.setVerticalSpacing(dp(9));categoryGrid.setPadding(dp(3),dp(5),dp(3),dp(5));categoryGrid.setClipToPadding(false);categoryGrid.setSelector(new android.graphics.drawable.ColorDrawable(0));
   categoryAdapter=new CategoryAdapter();categoryGrid.setAdapter(categoryAdapter);root.addView(categoryGrid,new LinearLayout.LayoutParams(-1,0,1));
   categoryGrid.setOnItemClickListener((p,v,pos,id)->{if(p!=categoryGrid||categoryAdapter==null||pos<0||pos>=categoryAdapter.getCount())return;categoryPosition=pos;openChannels((String)categoryAdapter.getItem(pos),false,false);});
-  root.addView(secondary("Select a category  •  Browse live TV",12));updateCategoryStatus();categoryGrid.requestFocus();if(categoryAdapter.getCount()>0)categoryGrid.setSelection(Math.min(categoryPosition,categoryAdapter.getCount()-1));resumeCategoryBackground();requestCategoryCountRefresh(350);android.util.Log.i("ToadTVPerf","Home setup "+(android.os.SystemClock.uptimeMillis()-homeStart)+" ms");
+  root.addView(secondary("Select a category  •  Browse live TV",12));if(loading)updateStatus(latestStatus.isEmpty()?"Loading channel library…":latestStatus);else updateCategoryStatus();categoryGrid.requestFocus();if(categoryAdapter.getCount()>0)categoryGrid.setSelection(Math.min(categoryPosition,categoryAdapter.getCount()-1));resumeCategoryBackground();requestCategoryCountRefresh(350);android.util.Log.i("ToadTVPerf","Home setup "+(android.os.SystemClock.uptimeMillis()-homeStart)+" ms");
  }
  int categoryColumns(){int width=getResources().getConfiguration().screenWidthDp;return width>=640?3:2;}
  // Category counts are a presentation cache, never the source of channel membership.
@@ -157,7 +157,32 @@ public class MainActivity extends Activity {
   if(!shown.isEmpty())list.setSelection(Math.min(selected,shown.size()-1));
   if((globalSearch&&query.trim().isEmpty())||"Filtered".equals(category)||shown.isEmpty())search.requestFocus();else list.requestFocus();perfPhase("category-ready rows="+shown.size());
  }
- void updateStatus(String s){latestStatus=s;if(!playing&&status!=null){String progress=playlistProgress();boolean details=!failures.isEmpty()||!progress.isEmpty();boolean actionable=browsingCategories&&details;String next=s+(progress.isEmpty()?"":" • "+progress)+(actionable?" • Select for details":"");if(!next.contentEquals(status.getText()))status.setText(next);status.setOnClickListener(actionable?v->playlistLoadStatus():null);status.setFocusable(actionable);}}
+ android.graphics.drawable.Drawable statusDetailsBackground(){
+  android.graphics.drawable.StateListDrawable drawable=new android.graphics.drawable.StateListDrawable();
+  android.graphics.drawable.GradientDrawable pressed=tileBackground(0xff376b42,0xffffffff);pressed.setStroke(dp(3),0xffffffff);
+  android.graphics.drawable.GradientDrawable focused=tileBackground(0xff254b3b,ACCENT);focused.setStroke(dp(3),ACCENT);
+  drawable.addState(new int[]{android.R.attr.state_pressed},pressed);
+  drawable.addState(new int[]{android.R.attr.state_focused},focused);
+  drawable.addState(new int[]{},tileBackground(0xff192a3a,BORDER));return drawable;
+ }
+ void updateStatus(String s){
+  latestStatus=s;if(playing||status==null)return;
+  String progress=playlistProgress();boolean actionable=browsingCategories&&(!failures.isEmpty()||!progress.isEmpty());
+  String next=s+(progress.isEmpty()||progress.equals(s)?"":" • "+progress)+(actionable?" • Select for details":"");
+  if(!next.contentEquals(status.getText()))status.setText(next);
+  // Only update the interaction styling when selectability changes. Repeated
+  // progress callbacks must not replace the focused drawable or steal DPAD focus.
+  if(actionable!=status.isClickable()){
+   if(actionable){
+    status.setBackground(statusDetailsBackground());status.setTextColor(FG);
+    status.setOnClickListener(v->playlistLoadStatus());status.setClickable(true);status.setFocusable(true);
+   }else{
+    boolean hadFocus=status.hasFocus();status.setOnClickListener(null);status.setClickable(false);status.setFocusable(false);status.setBackground(null);status.setTextColor(MUTED);
+    if(hadFocus&&browsingCategories&&categoryGrid!=null)categoryGrid.requestFocus();
+   }
+   if(browsingCategories)status.setPadding(dp(10),dp(6),dp(10),dp(6));
+  }
+ }
  boolean categoryEnabled(String name){if(isCustomCategory(name)&&!customCategoryActive(name))return false;return prefs.getBoolean("category.visible."+name,!"Foreign".equals(name)&&!Playlist.ADULTS.equals(name));}
  boolean streamUnavailable(Playlist.Channel c){return GeoAvailability.unavailable(GeoAvailability.aggregate(c.urls,geoStates));}
  boolean hidden(Playlist.Channel c){return !categoryEnabled(c.category)||(Playlist.ADULTS.equals(c.category)&&!adultsUnlocked)||streamUnavailable(c);}
