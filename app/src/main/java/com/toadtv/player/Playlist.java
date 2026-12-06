@@ -4230,8 +4230,32 @@ public final class Playlist {
  static String attr(Map<String,String> a,String key){String v=a.get(key);return v==null?"":v;}
  static int comma(String line){boolean q=false;for(int i=0;i<line.length();i++){char c=line.charAt(i);if(c=='\"')q=!q;if(c==','&&!q)return i;}return -1;}
  public static boolean valid(String s){try{URI u=new URI(s);return ("https".equalsIgnoreCase(u.getScheme())||"http".equalsIgnoreCase(u.getScheme()))&&u.getHost()!=null&&u.getUserInfo()==null;}catch(Exception e){return false;}}
+ // HLS master/media manifests describe one stream, not a list of channels.
+ public static boolean isHlsManifest(String text){
+  if(text==null||!text.contains("#EXT-X-"))return false;
+  try(BufferedReader reader=new BufferedReader(new StringReader(text))){
+   String line;boolean header=false;
+   while((line=reader.readLine())!=null){line=line.trim();if(line.startsWith("\uFEFF"))line=line.substring(1).trim();if(line.isEmpty())continue;
+    if(!header){if(!line.equals("#EXTM3U"))return false;header=true;continue;}
+    if(line.startsWith("#EXT-X-STREAM-INF:")||line.startsWith("#EXT-X-I-FRAME-STREAM-INF:")||line.startsWith("#EXT-X-TARGETDURATION:")||line.startsWith("#EXT-X-MEDIA-SEQUENCE:")||line.startsWith("#EXT-X-PART:")||line.startsWith("#EXT-X-MAP:")||line.startsWith("#EXT-X-PLAYLIST-TYPE:")||line.equals("#EXT-X-ENDLIST"))return true;
+   }
+  }catch(IOException ignored){}
+  return false;
+ }
+ public static boolean hlsUrl(String url){try{String path=new URI(url).getPath();return path!=null&&path.toLowerCase(Locale.ROOT).endsWith(".m3u8");}catch(Exception e){return false;}}
+ public static boolean isDirectHls(Channel c){return c!=null&&c.id.startsWith("toadtv-hls:");}
+ public static List<Channel> parseSource(String text,String sourceCountry,String sourceUrl,String title)throws IOException{
+  if(!isHlsManifest(text))return parse(text,sourceCountry);
+  if(!valid(sourceUrl))throw new IOException("Invalid HLS manifest URL");
+  String id="toadtv-hls:"+UUID.nameUUIDFromBytes(sourceUrl.getBytes(StandardCharsets.UTF_8)).toString();
+  String name=title==null?"":title.trim();if(name.isEmpty()){try{name="HLS stream ("+new URI(sourceUrl).getHost()+")";}catch(Exception e){name="HLS stream";}}
+  Channel c=new Channel(name,id,"Other","","",sourceCountry);c.urls.add(sourceUrl);
+  GeoAvailability.Quality quality=GeoAvailability.manifestQuality(text);if(quality.height>0)c.resolutionHints.put(sourceUrl,quality.height);
+  return new ArrayList<>(Collections.singletonList(c));
+ }
  public static List<Channel> parse(String text) throws IOException {return parse(text,"");}
  public static List<Channel> parse(String text,String sourceCountry) throws IOException {
+  if(isHlsManifest(text))return new ArrayList<>();
   ArrayList<Channel> out=new ArrayList<>(); BufferedReader r=new BufferedReader(new StringReader(text));String l;Channel c=null;while((l=r.readLine())!=null){l=l.trim();if(l.startsWith("#EXTINF:")){int p=comma(l);Map<String,String>a=attrs(p<0?l:l.substring(0,p));String n=p<0?attr(a,"tvg-name"):l.substring(p+1).trim();String g=attr(a,"group-title");c=new Channel(n.isEmpty()?"Unnamed":n,attr(a,"tvg-id"),g.isEmpty()?"Other":g,attr(a,"tvg-logo"),attr(a,"tvg-country").isEmpty()?attr(a,"country"):attr(a,"tvg-country"),sourceCountry);applyLocation(c,attr(a,"tvg-city").isEmpty()?attr(a,"city"):attr(a,"tvg-city"),attr(a,"tvg-state").isEmpty()?attr(a,"subdivision"):attr(a,"tvg-state"));if("true".equalsIgnoreCase(attr(a,"is_nsfw"))||"true".equalsIgnoreCase(attr(a,"tvg-nsfw"))||"1".equals(attr(a,"is_nsfw")))c.category=ADULTS;}else if(c!=null&&!l.isEmpty()&&!l.startsWith("#")){if(valid(l)){c.urls.add(l);int height=Math.max(advertisedHeight(c.name),advertisedHeight(c.id));if(height>0)c.resolutionHints.put(l,height);out.add(c);}c=null;}}return out;
  }
  private static int root(int[] parent,int i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
@@ -4383,8 +4407,9 @@ public final class Playlist {
  public static List<Channel> merge(List<Channel> input){
   int[] parent=new int[input.size()];Map<String,Integer> identities=new HashMap<>(),streams=new HashMap<>();Map<String,Set<String>> marketStations=new HashMap<>();
   String[] stations=new String[input.size()],markets=new String[input.size()],variants=new String[input.size()],titles=new String[input.size()];Set<String> variantGroups=new HashSet<>();
-  for(int i=0;i<input.size();i++){Channel c=input.get(i);parent[i]=i;String variant=variants[i]=variantIdentity(c);if(!variant.isEmpty()&&(advertisedHeight(c.name)>0||advertisedHeight(c.id)>0))variantGroups.add(variant);stations[i]=stationIdentity(c);markets[i]=localMarketIdentity(c,stations[i]);titles[i]=localTitleIdentity(c);if(!stations[i].isEmpty()&&!markets[i].isEmpty())marketStations.computeIfAbsent(markets[i],k->new HashSet<>()).add(stations[i]);}
+  for(int i=0;i<input.size();i++){Channel c=input.get(i);parent[i]=i;if(isDirectHls(c)){stations[i]=markets[i]=variants[i]=titles[i]="";continue;}String variant=variants[i]=variantIdentity(c);if(!variant.isEmpty()&&(advertisedHeight(c.name)>0||advertisedHeight(c.id)>0))variantGroups.add(variant);stations[i]=stationIdentity(c);markets[i]=localMarketIdentity(c,stations[i]);titles[i]=localTitleIdentity(c);if(!stations[i].isEmpty()&&!markets[i].isEmpty())marketStations.computeIfAbsent(markets[i],k->new HashSet<>()).add(stations[i]);}
   for(int i=0;i<input.size();i++){Channel c=input.get(i);String station=stations[i],market=markets[i],country=c.country,scope=ADULTS.equals(c.category)?"adult|":FOREIGN.equals(c.category)?"foreign|":"";
+   if(isDirectHls(c)){linkIdentity(identities,parent,scope+"id:"+c.id,i);for(String u:c.urls)linkIdentity(streams,parent,(ADULTS.equals(c.category)?"adult|":"")+u,i);continue;}
    String id=qualityId(c.id),name=qualityName(c.name);boolean local=localCategory(c.category);
    // Network-wide IDs are not safe identities for distinct local affiliates.
    boolean genericLocal=local&&Arrays.asList("abc.us","cbs.us","fox.us","nbc.us","abc","cbs","fox","nbc").contains(id);
