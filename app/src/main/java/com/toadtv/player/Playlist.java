@@ -4205,6 +4205,14 @@ public final class Playlist {
  public static boolean knownUhdChannel(Channel c){if(!"US".equals(c.country)||FOREIGN.equals(c.category)||ADULTS.equals(c.category))return false;String id=c.id.toLowerCase(Locale.ROOT);if(id.equals("clarity4k.us")||id.startsWith("clarity4k.us@")||id.equals("bloombergtv.us@plus"))return true;String lower=c.name.toLowerCase(Locale.ROOT);if(!lower.contains("clarity")&&!lower.contains("bloomberg"))return false;String name=networkKey(c.name.replaceAll("\\([^)]*\\)",""));return name.equals("clarity4k")||name.equals("bloombergtvplus");}
  public static String categoryOverride(String original,String destination){return ADULTS.equals(original)||UHD.equals(destination)||CUSTOM.equals(destination)||!Arrays.asList(CATEGORIES).contains(destination)?"":destination;}
  public static boolean excludedByAutomaticFilter(boolean filtering,boolean originalRejected,String destination,boolean knownUhd){return "Filtered".equals(destination)||(filtering&&originalRejected&&destination.isEmpty()&&!knownUhd);}
+ public static final int SCOPE_BUILTIN=1,SCOPE_CUSTOM=2,SCOPE_ALL=3;
+ public static int streamScope(Channel c,String url){
+  int scope=0;Set<String> origins=c.streamOrigins.get(url);
+  if(origins!=null)for(String origin:origins){if(origin.startsWith("builtin:"))scope|=SCOPE_BUILTIN;else if(origin.startsWith("custom:"))scope|=SCOPE_CUSTOM;}
+  if(c.customStreams.contains(url))scope|=SCOPE_CUSTOM;
+  return scope==0?SCOPE_BUILTIN:scope;
+ }
+ public static boolean scopeMatches(int selected,boolean builtIn,boolean custom){return (builtIn&&(selected&SCOPE_BUILTIN)!=0)||(custom&&(selected&SCOPE_CUSTOM)!=0);}
  public static void markOrigin(List<Channel> channels,String origin){for(Channel c:channels)for(String u:c.urls)c.streamOrigins.computeIfAbsent(u,k->new LinkedHashSet<>()).add(origin);}
  public static void markCustom(List<Channel> channels){for(Channel c:channels)c.customStreams.addAll(c.urls);}
  public static void markCustom(List<Channel> channels,String source){markCustom(channels);for(Channel c:channels)c.customSources.computeIfAbsent(source,k->new LinkedHashSet<>()).addAll(c.urls);}

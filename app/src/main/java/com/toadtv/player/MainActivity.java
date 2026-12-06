@@ -259,16 +259,16 @@ public class MainActivity extends Activity {
  void recordVideoFormat(ExoPlayer target,String url){VideoSize size=target.getVideoSize();if(size.height<=0||size.width<=0||!target.isPlaying())return;androidx.media3.common.Format f=target.getVideoFormat();GeoAvailability.Quality q=new GeoAvailability.Quality();q.height=size.height;q.fps=f!=null&&f.frameRate>0?f.frameRate:0;if(f!=null&&f.colorInfo!=null){int transfer=f.colorInfo.colorTransfer;if(transfer==C.COLOR_TRANSFER_ST2084)q.hdr="HDR (PQ)";else if(transfer==C.COLOR_TRANSFER_HLG)q.hdr="HDR (HLG)";else if(transfer==C.COLOR_TRANSFER_SDR)q.hdr="SDR";}rememberFormat(url,q,true);}
  ScanPreparation scanPlan;
  final class ScanPreparation implements Runnable {
-  final int generation;final long revision;final boolean force;final Set<String> enabledCategories=new HashSet<>();
+  final int generation,scope;final long revision;final boolean force;final Set<String> enabledCategories=new HashSet<>();
   final List<Playlist.Channel> library=channels;final List<List<Playlist.Channel>> custom=new ArrayList<>();
   final LinkedHashSet<String> high=new LinkedHashSet<>(),normal=new LinkedHashSet<>();final ArrayList<String> work=new ArrayList<>();
   final SharedPreferences store=getSharedPreferences("stream-health-v3",0),qualityStore=getSharedPreferences("stream-quality-v1",0);
   final long now=System.currentTimeMillis();
   int cursor=0,customGroup=0,customRow=0;Iterator<String> highIterator,normalIterator;
-  ScanPreparation(int generation,boolean force){this.generation=generation;this.force=force;revision=libraryRevision;for(String key:categoryKeys())if(categoryEnabled(key))enabledCategories.add(key);for(Map.Entry<String,List<Playlist.Channel>> e:customChannels.entrySet())if(enabledCategories.contains(e.getKey()))custom.add(e.getValue());}
+  ScanPreparation(int generation,boolean force,int scope){this.generation=generation;this.force=force;this.scope=scope;revision=libraryRevision;for(String key:categoryKeys())if(categoryEnabled(key))enabledCategories.add(key);for(Map.Entry<String,List<Playlist.Channel>> e:customChannels.entrySet())if((scope&Playlist.SCOPE_CUSTOM)!=0&&enabledCategories.contains(e.getKey()))custom.add(e.getValue());}
   void collect(Playlist.Channel c,boolean scoped){
    if(c==null||Playlist.ADULTS.equals(c.category))return;boolean uhd=Playlist.knownUhdChannel(c);if(!scoped&&!uhd&&!enabledCategories.contains(c.category))return;
-   if(uhd||c.geoTagged)high.addAll(c.urls);else normal.addAll(c.urls);
+   for(String url:c.urls)if((Playlist.streamScope(c,url)&scope)!=0){if(uhd||c.geoTagged)high.add(url);else normal.add(url);}
   }
   void prepareUrl(String url){
    String key=healthKey(url);String saved=store.getString(key,"");boolean fresh=false;
@@ -279,7 +279,7 @@ public class MainActivity extends Activity {
   }
   @Override public void run(){
    if(destroyed||scanPlan!=this||generation!=geoGeneration)return;
-   if(revision!=libraryRevision){scanPlan=null;scanDeferred=true;updateScanStatus();scheduleBackgroundJobs();return;}
+   if(revision!=libraryRevision){scanPlan=null;auditRunning=false;if(force)queuedAuditScope|=scope;else deferScan(scope);updateScanStatus();scheduleBackgroundJobs();return;}
    if(categoryBackgroundPaused||playlistRefreshBusy||healthPaused)return;
    long deadline=android.os.SystemClock.uptimeMillis()+5;int count=0;
    while(cursor<library.size()&&count<128&&android.os.SystemClock.uptimeMillis()<deadline){collect(library.get(cursor++),false);count++;}
@@ -293,11 +293,16 @@ public class MainActivity extends Activity {
    handler.postDelayed(this,16);
   }
  }
- void scanGeoChannels(boolean force){
-  if(destroyed)return;if((categoryBackgroundPaused||playlistRefreshBusy||healthPaused)&&!force){scanDeferred=true;return;}
-  if(!force&&scanPlan!=null&&scanPlan.revision==libraryRevision){handler.removeCallbacks(scanPlan);handler.post(scanPlan);return;}
-  scanDeferred=false;perfPhase("scan-prepare");saveHealthCache();final int generation=++geoGeneration;handler.removeCallbacks(drainScanResults);if(scanPlan!=null)handler.removeCallbacks(scanPlan);scanResults.clear();geoPool.getQueue().clear();playbackGeoStates.clear();geoPending=0;auditDone=0;auditTotal=0;auditRunning=true;
-  scanPlan=new ScanPreparation(generation,force);updateScanStatus();handler.postDelayed(scanPlan,50);
+ void scanGeoChannels(boolean force){scanGeoChannels(force,Playlist.SCOPE_ALL);}
+ int activeScanScope=Playlist.SCOPE_ALL,queuedAuditScope=0,deferredScanScope=0;boolean activeScanForce=false;
+ void deferScan(int scope){deferredScanScope|=scope;scanDeferred=true;}
+ void scanGeoChannels(boolean force,int scope){
+  if(destroyed)return;if(playlistRefreshBusy||healthPaused||categoryBackgroundPaused){if(force)queuedAuditScope|=scope;else deferScan(scope);updateScanStatus();return;}
+  if(!force&&(scanPlan!=null||geoPending>0)){deferScan(scope);return;}
+  if(force&&activeScanForce&&(scanPlan!=null||geoPending>0)){queuedAuditScope|=scope&~activeScanScope;updateScanStatus();return;}
+  if(!force){deferredScanScope&=~scope;scanDeferred=deferredScanScope!=0;}else{deferredScanScope&=~scope;scanDeferred=deferredScanScope!=0;}
+  activeScanScope=scope;activeScanForce=force;perfPhase("scan-prepare");saveHealthCache();final int generation=++geoGeneration;handler.removeCallbacks(drainScanResults);if(scanPlan!=null)handler.removeCallbacks(scanPlan);scanResults.clear();geoPool.getQueue().clear();playbackGeoStates.clear();geoPending=0;auditDone=0;auditTotal=0;auditRunning=true;
+  scanPlan=new ScanPreparation(generation,force,scope);updateScanStatus();handler.postDelayed(scanPlan,50);
  }
  void launchScan(int generation,ArrayList<String> work){
   if(destroyed||generation!=geoGeneration)return;
@@ -311,7 +316,7 @@ public class MainActivity extends Activity {
     ScanResult value=new ScanResult(generation,url,result,measured);
     try{while(generation==geoGeneration&&!Thread.currentThread().isInterrupted()&&!scanResults.offer(value,250,TimeUnit.MILLISECONDS)){} }catch(InterruptedException e){Thread.currentThread().interrupt();return;}
    }});}
-  if(geoPending>0&&!categoryBackgroundPaused)handler.post(drainScanResults);else updateScanStatus();
+  if(geoPending>0&&!categoryBackgroundPaused)handler.post(drainScanResults);else{updateScanStatus();if(geoPending==0){activeScanForce=false;scheduleBackgroundJobs();}}
  }
  static final class ScanResult {final int generation;final String url;final GeoAvailability.State state;final GeoAvailability.Quality quality;ScanResult(int generation,String url,GeoAvailability.State state,GeoAvailability.Quality quality){this.generation=generation;this.url=url;this.state=state;this.quality=quality;}}
  final ArrayBlockingQueue<ScanResult> scanResults=new ArrayBlockingQueue<>(128);
@@ -325,10 +330,12 @@ public class MainActivity extends Activity {
    geoPending=Math.max(0,geoPending-1);auditDone++;processed++;
   }
   if(processed>0){updateScanStatus();scheduleGeoRefresh();}
-  if(geoPending>0)handler.postDelayed(drainScanResults,250);else{auditRunning=false;updateScanKeepAwake();updateScanStatus();queueHealthSave();if(scanDeferred)scheduleBackgroundJobs();}
+  if(geoPending>0)handler.postDelayed(drainScanResults,250);else{auditRunning=false;activeScanForce=false;updateScanKeepAwake();updateScanStatus();queueHealthSave();if(scanDeferred||queuedAuditScope!=0)scheduleBackgroundJobs();}
  }
- TextView scanSettingStatus;
- void updateScanStatus(){if(scanSettingStatus!=null)scanSettingStatus.setText(scanPlan!=null?"Preparing stream check…":geoPending>0?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels");}
+ final Map<Integer,TextView> scanSettingStatuses=new HashMap<>();
+ String scopeLabel(int scope){return scope==Playlist.SCOPE_BUILTIN?"Built-in":scope==Playlist.SCOPE_CUSTOM?"Custom":"All";}
+ String scanDescription(int scope){if((activeScanScope&scope)!=0&&(scanPlan!=null||geoPending>0))return scopeLabel(activeScanScope)+" • "+(scanPlan!=null?"Preparing stream check…":"Checking "+auditDone+" / "+auditTotal);if((queuedAuditScope&scope)!=0)return "Health check queued";return "Recheck enabled categories, including offline channels";}
+ void updateScanStatus(){for(Map.Entry<Integer,TextView> entry:scanSettingStatuses.entrySet())entry.getValue().setText(scanDescription(entry.getKey()));}
 
  void recordPlaybackGeo(String url,GeoAvailability.State state){if(state==GeoAvailability.State.UNKNOWN)return;updateHealth(url,state);playbackGeoStates.add(url);if(playing&&current!=null&&playerTitle!=null)playerTitle.setText(displayName(current));scheduleGeoRefresh();}
  boolean networkConnected(){try{android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);android.net.NetworkInfo info=cm.getActiveNetworkInfo();return info!=null&&info.isConnected();}catch(Exception e){return false;}}
@@ -534,7 +541,7 @@ public class MainActivity extends Activity {
   panel.addView(heading("Settings",25));LinearLayout tabs=row();
   for(String tab:new String[]{"General","Playback","Appearance","Categories","About"}){Button b=button(tab,v->{settingsTab=tab;renderSettings();});settingsTabs.put(tab,b);addButton(tabs,b);}panel.addView(tabs);
   ScrollView scroll=new ScrollView(this);settingsItems=new LinearLayout(this);settingsItems.setOrientation(1);scroll.addView(settingsItems,new ScrollView.LayoutParams(-1,-2));panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  qualityHeight=prefs.getInt("qualityHeight",0);settingsTab="General";renderSettings();settingsDialog.setOnDismissListener(d->{settingsDialog=null;settingsItems=null;scanSettingStatus=null;guideSettingStatus=null;refreshSettingStatus=null;settingsTabs.clear();if("Settings".equals(activeNav))updateNav(previousTab);filter();});settingsDialog.show();updateScanKeepAwake();Window w=settingsDialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
+  qualityHeight=prefs.getInt("qualityHeight",0);settingsTab="General";renderSettings();settingsDialog.setOnDismissListener(d->{settingsDialog=null;settingsItems=null;scanSettingStatuses.clear();guideSettingStatus=null;refreshSettingStatuses.clear();settingsTabs.clear();if("Settings".equals(activeNav))updateNav(previousTab);filter();});settingsDialog.show();updateScanKeepAwake();Window w=settingsDialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));}
  }
  static final int EXPORT_STORAGE_PERMISSION=4103,IMPORT_STORAGE_PERMISSION=4104;
  File pendingExportFolder,pendingImportFolder;
@@ -748,10 +755,10 @@ public class MainActivity extends Activity {
  }
  void settingRow(String label,String description,Runnable action){
   LinearLayout item=row();item.setPadding(dp(14),dp(10),dp(14),dp(10));item.setBackground(interactive(CARD,false));item.setFocusable(true);item.setClickable(true);item.setMinimumHeight(dp(66));
-  LinearLayout words=new LinearLayout(this);words.setOrientation(1);words.addView(heading(label,16));TextView descriptionView=secondary(description,13);words.addView(descriptionView);if("Refresh program guide".equals(label))guideSettingStatus=descriptionView;if("Stream health check".equals(label))scanSettingStatus=descriptionView;if("Refresh channels".equals(label))refreshSettingStatus=descriptionView;item.addView(words,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=heading("›",24);arrow.setTextColor(ACCENT);item.addView(arrow);item.setOnClickListener(v->action.run());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);settingsItems.addView(item,p);
+  LinearLayout words=new LinearLayout(this);words.setOrientation(1);words.addView(heading(label,16));TextView descriptionView=secondary(description,13);words.addView(descriptionView);if("Refresh program guide".equals(label))guideSettingStatus=descriptionView;if("Check built-in stream health".equals(label))scanSettingStatuses.put(Playlist.SCOPE_BUILTIN,descriptionView);if("Check custom stream health".equals(label))scanSettingStatuses.put(Playlist.SCOPE_CUSTOM,descriptionView);if("Refresh built-in channels".equals(label))refreshSettingStatuses.put(Playlist.SCOPE_BUILTIN,descriptionView);if("Refresh custom channels".equals(label))refreshSettingStatuses.put(Playlist.SCOPE_CUSTOM,descriptionView);item.addView(words,new LinearLayout.LayoutParams(0,-2,1));TextView arrow=heading("›",24);arrow.setTextColor(ACCENT);item.addView(arrow);item.setOnClickListener(v->action.run());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);settingsItems.addView(item,p);
  }
  String appVersion(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "Unknown";}}
- void renderSettings(){if(settingsItems==null)return;guideSettingStatus=null;scanSettingStatus=null;refreshSettingStatus=null;for(Map.Entry<String,Button> e:settingsTabs.entrySet())styleTab(e.getValue(),e.getKey().equals(settingsTab));settingsItems.removeAllViews();settingsItems.addView(heading(settingsTab,20));switch(settingsTab){
+ void renderSettings(){if(settingsItems==null)return;guideSettingStatus=null;scanSettingStatuses.clear();refreshSettingStatuses.clear();for(Map.Entry<String,Button> e:settingsTabs.entrySet())styleTab(e.getValue(),e.getKey().equals(settingsTab));settingsItems.removeAllViews();settingsItems.addView(heading(settingsTab,20));switch(settingsTab){
   case "Playback":
    stabilityRow("Enhanced buffering","buffer");stabilityRow("Automatic reconnection","reconnect");stabilityRow("Automatic source switching","failover");stabilityRow("Adaptive quality recovery","adaptive");stabilityRow("Prefer highest resolution sources","uhd");stabilityRow("Live-edge recovery","live");stabilityRow("Prioritize reliable sources","health");stabilityRow("Pause background scans during playback","scan");stabilityRow("Playback watchdog","watchdog");
    settingRow("Preferred quality",qualityHeight==0?"Auto • adaptive resolution":"Up to "+qualityHeight+"p",()->chooseQuality());
@@ -770,7 +777,7 @@ public class MainActivity extends Activity {
    settingRow("Source policy","Public and user-provided authorized streams only",()->new AlertDialog.Builder(this).setTitle("Source policy").setMessage("Geo-blocked channels are hidden when all sources explicitly report a regional restriction. Uncertain checks remain visible. No geographic restriction bypass.").setPositiveButton("OK",null).show());break;
   default:
    settingRow("Channel filtering",channelFiltering()?"On • automatic channel selection":"Off • show automatically excluded channels",()->setChannelFiltering(!channelFiltering()));
-   settingRow("Playlist sources","Choose enabled public M3U sources",()->sourceSettings());settingRow("Custom playlists",activeCustomUrls().size()+" / "+customUrls().size()+" enabled • Add, edit or delete",()->customPlaylists());settingRow("Playlist load status",playlistFailureCount()+" failed • View details and disable sources",()->playlistLoadStatus());settingRow("Stream health check",auditRunning?"Checking "+auditDone+" / "+auditTotal:"Recheck enabled categories, including offline channels",()->audit());settingRow("Adults Only PIN","Set or change local parental PIN",()->adultPin(()->setAdultPin(true)));settingRow("XMLTV guide","Configure the optional program guide URL",()->editUrl("Public XMLTV guide URL","epg",()->loadGuide(true)));settingRow("Refresh channels",refreshDescription(),()->refresh(true));settingRow("Refresh program guide",guideStatus,()->{loadGuide(true);Toast.makeText(this,guideStatus,Toast.LENGTH_LONG).show();});
+   settingRow("Playlist sources","Choose enabled public M3U sources",()->sourceSettings());settingRow("Custom playlists",activeCustomUrls().size()+" / "+customUrls().size()+" enabled • Add, edit or delete",()->customPlaylists());settingRow("Playlist load status",playlistFailureCount()+" failed • View details and disable sources",()->playlistLoadStatus());settingRow("Check built-in stream health",scanDescription(Playlist.SCOPE_BUILTIN),()->audit(Playlist.SCOPE_BUILTIN));settingRow("Check custom stream health",scanDescription(Playlist.SCOPE_CUSTOM),()->audit(Playlist.SCOPE_CUSTOM));settingRow("Adults Only PIN","Set or change local parental PIN",()->adultPin(()->setAdultPin(true)));settingRow("XMLTV guide","Configure the optional program guide URL",()->editUrl("Public XMLTV guide URL","epg",()->loadGuide(true)));settingRow("Refresh built-in channels",refreshDescription(Playlist.SCOPE_BUILTIN),()->refresh(true,null,Playlist.SCOPE_BUILTIN));settingRow("Refresh custom channels",refreshDescription(Playlist.SCOPE_CUSTOM),()->refresh(true,null,Playlist.SCOPE_CUSTOM));settingRow("Refresh program guide",guideStatus,()->{loadGuide(true);Toast.makeText(this,guideStatus,Toast.LENGTH_LONG).show();});
  }}
  ArrayList<String> customUrls(){ArrayList<String> result=new ArrayList<>();String legacy=prefs.getString("custom","").trim();if(Playlist.valid(legacy))result.add(legacy);for(String line:prefs.getString("customUrls","").split("\\r?\\n")){String url=line.trim();if(Playlist.valid(url)&&!result.contains(url))result.add(url);}return result;}
  Set<String> disabledCustomUrls(){return new HashSet<>(prefs.getStringSet("customDisabled",Collections.emptySet()));}
@@ -824,19 +831,21 @@ public class MainActivity extends Activity {
  void pinDialog(String title,PinAction action){EditText edit=new EditText(this);edit.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);edit.setHint("4–8 digit PIN");AlertDialog d=new AlertDialog.Builder(this).setTitle(title).setView(edit).setPositiveButton("Continue",null).setNegativeButton("Cancel",null).create();d.setOnShowListener(v->d.getButton(-1).setOnClickListener(b->{String pin=edit.getText().toString();if(!pin.matches("[0-9]{4,8}")){edit.setError("Enter 4–8 digits");return;}d.dismiss();action.run(pin);}));d.show();}
  void adultPin(Runnable after){String stored=prefs.getString("adultHash","");if(stored.isEmpty()){setAdultPin(false);return;}pinDialog("Adults Only • enter PIN",pin->{String hash=pinHash(pin,prefs.getString("adultSalt",""));if(!hash.isEmpty()&&java.security.MessageDigest.isEqual(hash.getBytes(StandardCharsets.UTF_8),stored.getBytes(StandardCharsets.UTF_8))){adultsUnlocked=true;after.run();}else Toast.makeText(this,"Incorrect PIN",0).show();});}
  void applyAdultMetadata(List<Playlist.Channel> all,boolean allowDownload){File cache=new File(getCacheDir(),"adult-metadata.json");try{String data;if(cache.exists()){data=read(cache);if(allowDownload&&System.currentTimeMillis()-cache.lastModified()>=604800000L)new Thread(()->{try{String fresh=Playlist.download("https://iptv-org.github.io/api/channels.json",25000000);new org.json.JSONArray(fresh);write(cache,fresh);}catch(Exception ignored){}}).start();}else{if(!allowDownload)return;try{data=Playlist.download("https://iptv-org.github.io/api/channels.json",25000000);new org.json.JSONArray(data);write(cache,data);}catch(Exception e){if(!cache.exists())return;data=read(cache);}}org.json.JSONArray a=new org.json.JSONArray(data);Set<String> ids=new HashSet<>();Map<String,String> countries=new HashMap<>();Map<String,org.json.JSONObject> locations=new HashMap<>();for(int i=0;i<a.length();i++){org.json.JSONObject j=a.optJSONObject(i);if(j!=null){String key=j.optString("id").toLowerCase(Locale.ROOT);if(j.optBoolean("is_nsfw"))ids.add(key);if(!key.isEmpty())locations.put(key,j);String country=j.optString("country","");if(!key.isEmpty()&&!country.isEmpty())countries.put(key,country);}}for(Playlist.Channel c:all){String id=c.id.toLowerCase(Locale.ROOT).split("@",2)[0];if(ids.contains(id))c.category=Playlist.ADULTS;String country=countries.get(id);if(country!=null)Playlist.applyCountryMetadata(c,country);org.json.JSONObject location=locations.get(id);if(location!=null)Playlist.applyLocation(c,location.optString("city",""),location.optString("subdivision",""));}}catch(Exception ignored){}}
- void audit(){if(categoryBackgroundPaused&&!playing){if(settingsDialog!=null&&settingsDialog.isShowing())settingsDialog.dismiss();home();}if(refreshRunning){Toast.makeText(this,"Playlist refresh is running",0).show();return;}if(channels.isEmpty()){refresh(true);return;}saveHealthCache();scanGeoChannels(true);refreshGeoUi();renderSettings();Toast.makeText(this,"Checking enabled non-adult stream sources",0).show();}
+ void audit(int scope){if(scope==Playlist.SCOPE_CUSTOM&&activeCustomUrls().isEmpty()){Toast.makeText(this,"No enabled custom playlists",0).show();return;}if(categoryBackgroundPaused&&!playing){if(settingsDialog!=null&&settingsDialog.isShowing())settingsDialog.dismiss();home();}if(refreshRunning||channels.isEmpty()){queuedAuditScope|=scope;updateScanStatus();if(!refreshRunning)refresh(true,null,scope);Toast.makeText(this,"Health check queued after refresh",0).show();return;}saveHealthCache();scanGeoChannels(true,scope);refreshGeoUi();updateScanStatus();Toast.makeText(this,scopeLabel(scope)+" stream health check requested",0).show();}
 
  String playlistResultKey(String url){return "playlistResult."+UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8));}
  final Set<String> pendingPlaylists=new HashSet<>();
  int playlistTotal=0,playlistDone=0;
  String playlistStatus(String url){if(pendingPlaylists.contains(url))return "Checking / queued…";return prefs.getString(playlistResultKey(url)+".summary","Not checked yet");}
  String playlistStatusLine(String url){String status=playlistStatus(url);if(pendingPlaylists.contains(url)||!prefs.getBoolean(playlistResultKey(url)+".failed",false))return status;String detail=prefs.getString(playlistResultKey(url)+".detail","");return status+(detail.isEmpty()?"":" • "+detail.split("\\n",2)[0]);}
- TextView refreshSettingStatus;
+ final Map<Integer,TextView> refreshSettingStatuses=new HashMap<>();
+ final Map<Integer,String> lastScopedRefresh=new HashMap<>();
  String refreshPhase="",lastRefreshResult="";
+ int activeRefreshScope=Playlist.SCOPE_ALL,queuedRefreshScope=0;
  boolean activeRefreshForce=false;String activeRefreshRetry=null;String activeRefreshSignature="";
- String refreshDescription(){if(refreshRunning)return playlistProgress()+(refreshQueued?" • Full refresh requested":"");if(!lastRefreshResult.isEmpty())return lastRefreshResult;long finished=prefs.getLong("lastPlaylistRefresh",0);return finished>0?"Last completed "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new java.util.Date(finished))+" • Select to refresh":"Refresh now; saved channels remain available";}
+ String refreshDescription(int scope){if(refreshRunning&&(activeRefreshScope&scope)!=0)return playlistProgress();if(refreshQueued&&(queuedRefreshScope&scope)!=0)return "Refresh queued";String previous=lastScopedRefresh.get(scope);if(previous!=null)return previous;long finished=prefs.getLong("lastPlaylistRefresh."+scope,0);return finished>0?"Last completed "+java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new java.util.Date(finished))+" • Select to refresh":"Refresh now; other playlists remain saved";}
  String playlistProgress(){if(!refreshRunning)return "";return refreshPhase.isEmpty()?"Checking "+playlistDone+" / "+playlistTotal+" playlists":refreshPhase;}
- void updateRefreshUi(){if(refreshSettingStatus!=null)refreshSettingStatus.setText(refreshDescription());updateStatus(latestStatus);}
+ void updateRefreshUi(){for(Map.Entry<Integer,TextView> entry:refreshSettingStatuses.entrySet())entry.getValue().setText(refreshDescription(entry.getKey()));updateStatus(latestStatus);}
  void postRefreshPhase(String phase){runOnUiThread(()->{if(!destroyed&&refreshRunning){refreshPhase=phase;updateRefreshUi();}});}
 
  boolean hasPlaylistDiagnostics(List<String> urls){for(String url:urls)if(!prefs.contains(playlistResultKey(url)+".time"))return false;return true;}
@@ -945,7 +954,7 @@ public class MainActivity extends Activity {
  boolean publishPreparedLibrary(PreparedLibrary ready,boolean clear){
   if(ready==null||(!clear&&!usableLibrary(ready.raw)))return false;
   // Preferences can change while an independent snapshot is being prepared.
-  if(ready.editRevision!=editRevision){if(!managementReloadPending){refreshQueued=true;queuedRetry=null;}android.util.Log.i("ToadTVPerf","Discarded stale library indexes after edit");return false;}
+  if(ready.editRevision!=editRevision){if(!managementReloadPending){refreshQueued=true;queuedRetry=null;queuedRefreshScope=Playlist.SCOPE_ALL;}android.util.Log.i("ToadTVPerf","Discarded stale library indexes after edit");return false;}
   long start=android.os.SystemClock.uptimeMillis();++libraryRevision;
   advertisedFormats=ready.formats;originalCategories=ready.originals;originalAccepted=ready.raw.get(0);originalRejected=ready.raw.get(1);channels=ready.accepted;rejected=ready.excluded;categoryIndex=ready.categories;customChannels=ready.custom;localProjection=ready.projection;
   displayNames.clear();cleanDisplayNames.clear();rowDetails.clear();guideMatches.clear();
@@ -968,25 +977,29 @@ public class MainActivity extends Activity {
   if(saved){SharedPreferences.Editor validators=prefs.edit();if(!response.notModified){validators.putString(key+".etag",response.etag).putString(key+".modified",response.modified);}validators.apply();f.setLastModified(System.currentTimeMillis());}
   boolean directHls=parsed.size()==1&&Playlist.isDirectHls(parsed.get(0));SourceResult loaded=new SourceResult(parsed,directHls?"Loaded • HLS stream":(same?"Unchanged • ":"Loaded • ")+parsed.size()+" entries",directHls?"HLS manifest detected; the original URL is used as one playable channel.":same?"Server or saved content confirms the playlist is unchanged.":"Playlist downloaded and parsed successfully.",false);loaded.unchanged=same;loaded.cacheSaved=saved;return loaded;
  }
- void publishPlaylistProgress(String url,SourceResult result,List<String> custom,Set<String> en){runOnUiThread(()->{if(destroyed||!custom.equals(activeCustomUrls())||!en.equals(enabled()))return;SharedPreferences.Editor edit=prefs.edit();saveSourceResult(edit,url,result);edit.apply();if(pendingPlaylists.remove(url))playlistDone++;refreshPhase="Downloading "+playlistDone+" / "+playlistTotal+" playlists";updateRefreshUi();});}
- void refresh(boolean force){refresh(force,null);}
+ void publishPlaylistProgress(String url,SourceResult result,List<String> custom,Set<String> en){runOnUiThread(()->{if(destroyed||!custom.equals(activeCustomUrls())||!en.equals(enabled()))return;SharedPreferences.Editor edit=prefs.edit();saveSourceResult(edit,url,result);edit.apply();if(pendingPlaylists.remove(url))playlistDone++;refreshPhase=scopeLabel(activeRefreshScope)+" • "+playlistDone+" / "+playlistTotal+" playlists";updateRefreshUi();});}
+ void refresh(boolean force){refresh(force,null,Playlist.SCOPE_ALL);}
  String queuedRetry=null;
- void refresh(boolean force,String retryUrl){
+ void refresh(boolean force,String retryUrl){refresh(force,retryUrl,Playlist.SCOPE_ALL);}
+ void refresh(boolean force,String retryUrl,int scope){
 
   Set<String> en=enabled();final ArrayList<String> customSnapshot=activeCustomUrls();ArrayList<String> urls=new ArrayList<>();for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i))urls.add(SOURCES[i]);for(String url:customSnapshot)if(!urls.contains(url))urls.add(url);
   final Set<String> customSourceUrls=new HashSet<>(customSnapshot);
+  final Set<String> selectedUrls=new LinkedHashSet<>();
+  for(String url:urls){boolean builtin=false;for(int i=0;i<SOURCES.length;i++)if(en.contains(""+i)&&SOURCES[i].equals(url)){builtin=true;break;}if(Playlist.scopeMatches(scope,builtin,customSourceUrls.contains(url))&&(retryUrl==null||retryUrl.equals(url)))selectedUrls.add(url);}
+  if(force&&scope!=Playlist.SCOPE_ALL&&selectedUrls.isEmpty()){Toast.makeText(this,"No enabled "+scopeLabel(scope).toLowerCase(Locale.ROOT)+" playlists",0).show();return;}
   final String signature=librarySignature(urls,customSnapshot),attemptKey="libraryAttempt."+signature,coverageKey="libraryCoverage."+signature;
   final boolean configChanged=(publishedCustomUrls!=null&&!publishedCustomUrls.equals(customSnapshot))||(publishedPublicSources!=null&&!publishedPublicSources.equals(en));
   if(refreshRunning){if(force){
-   boolean covered=signature.equals(activeRefreshSignature)&&activeRefreshForce&&(activeRefreshRetry==null||java.util.Objects.equals(activeRefreshRetry,retryUrl));
+   boolean covered=signature.equals(activeRefreshSignature)&&activeRefreshForce&&(activeRefreshScope&scope)==scope&&(activeRefreshRetry==null||java.util.Objects.equals(activeRefreshRetry,retryUrl));
    if(covered){Toast.makeText(this,"Refresh already running",0).show();}
-   else{if(!refreshQueued)queuedRetry=retryUrl;else if(!java.util.Objects.equals(queuedRetry,retryUrl))queuedRetry=null;refreshQueued=true;Toast.makeText(this,"Full refresh will start after the current check",0).show();}
+   else{if(!refreshQueued){queuedRetry=retryUrl;queuedRefreshScope=scope;}else{queuedRefreshScope|=scope;if(!java.util.Objects.equals(queuedRetry,retryUrl))queuedRetry=null;}refreshQueued=true;Toast.makeText(this,scopeLabel(scope)+" refresh queued",0).show();}
    updateRefreshUi();
   }return;}
   final boolean managementRequested=managementReloadPending;final boolean managementOnly=managementRequested&&!force;managementReloadPending=false;
-  refreshRunning=true;activeRefreshForce=force;activeRefreshRetry=retryUrl;activeRefreshSignature=signature;loading=channels.isEmpty()&&rejected.isEmpty();logoFailed.clear();
+  refreshRunning=true;activeRefreshScope=scope;activeRefreshForce=force;activeRefreshRetry=retryUrl;activeRefreshSignature=signature;loading=channels.isEmpty()&&rejected.isEmpty();logoFailed.clear();
   final long refreshStarted=android.os.SystemClock.elapsedRealtime();final boolean havePublishedLibrary=!configChanged&&publishedCustomUrls!=null&&publishedPublicSources!=null&&!channels.isEmpty();
-  refreshPhase=managementOnly?"Applying imported channel edits…":force?"Starting playlist refresh…":"Loading saved channels…";pendingPlaylists.clear();pendingPlaylists.addAll(urls);playlistTotal=urls.size();playlistDone=0;if(loading)latestStatus="Loading saved channels…";updateRefreshUi();
+  refreshPhase=managementOnly?"Applying imported channel edits…":force?"Starting "+scopeLabel(scope).toLowerCase(Locale.ROOT)+" playlist refresh…":"Loading saved channels…";pendingPlaylists.clear();pendingPlaylists.addAll(selectedUrls);playlistTotal=selectedUrls.size();playlistDone=0;if(loading)latestStatus="Loading saved channels…";updateRefreshUi();
   // Do not compete with guide downloads or start another health check during refresh.
   handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(guideRefresh);
   if(guideLoading&&!guideManual&&activeGuidePool!=null){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;}
@@ -1009,22 +1022,22 @@ public class MainActivity extends Activity {
      if(!force&&published&&last>0&&now>=last&&now-last<LIBRARY_TTL&&hasPlaylistDiagnostics(urls))return;
     }
     // Do not retry broken sources on every launch. Manual refresh always bypasses the interval.
-    postRefreshPhase("Downloading 0 / "+urls.size()+" playlists");
+    postRefreshPhase(scopeLabel(scope)+" • 0 / "+selectedUrls.size()+" playlists");
     if(urls.isEmpty()){result=Arrays.asList(new ArrayList<Playlist.Channel>(),new ArrayList<Playlist.Channel>());saveLibrary(signature,result);return;}
     ArrayList<Playlist.Channel> all=new ArrayList<>();Set<String> coverage=new HashSet<>();
     android.app.ActivityManager am=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);final int workers=Build.VERSION.SDK_INT<=25?2:am!=null&&(am.isLowRamDevice()||am.getMemoryClass()<=192)?3:5;ExecutorService downloads=Executors.newFixedThreadPool(Math.max(1,Math.min(workers,urls.size())));
     CompletionService<Map.Entry<String,SourceResult>> completion=new ExecutorCompletionService<>(downloads);Map<String,Future<Map.Entry<String,SourceResult>>> jobs=new LinkedHashMap<>();final long deadline=android.os.SystemClock.elapsedRealtime()+18000L*Math.max(1,(urls.size()+workers-1)/workers);
     try{
      for(String url:urls)jobs.put(url,completion.submit(()->{
-      SourceResult loaded;try{loaded=loadPlaylistSource(url,force,retryUrl);}catch(Exception e){loaded=cachedSource(url,playlistError(e));}
+      SourceResult loaded;try{loaded=loadPlaylistSource(url,force,selectedUrls.contains(url)?null:"__cache_only__");}catch(Exception e){loaded=cachedSource(url,playlistError(e));}
       return new AbstractMap.SimpleImmutableEntry<>(url,loaded);
      }));
      while(sourceResults.size()<urls.size()){
       long remaining=deadline-android.os.SystemClock.elapsedRealtime();if(remaining<=0)break;
       Future<Map.Entry<String,SourceResult>> next=completion.poll(remaining,TimeUnit.MILLISECONDS);if(next==null)break;
-      Map.Entry<String,SourceResult> entry=next.get();String url=entry.getKey();SourceResult loaded=entry.getValue();sourceResults.put(url,loaded);publishPlaylistProgress(url,loaded,customSnapshot,en);
+      Map.Entry<String,SourceResult> entry=next.get();String url=entry.getKey();SourceResult loaded=entry.getValue();sourceResults.put(url,loaded);if(selectedUrls.contains(url))publishPlaylistProgress(url,loaded,customSnapshot,en);
      }
-     for(String url:urls){SourceResult loaded=sourceResults.get(url);if(loaded==null){jobs.get(url).cancel(true);loaded=cachedSource(url,"Playlist refresh deadline exceeded");sourceResults.put(url,loaded);publishPlaylistProgress(url,loaded,customSnapshot,en);}if(loaded.failed)errs.add(sourceLabel(url)+": "+loaded.summary);List<Playlist.Channel> rows=loaded.rows;if(!rows.isEmpty()){annotatePlaylistSource(rows,url,customSourceUrls,en);coverage.add(url);all.addAll(rows);}}
+     for(String url:urls){SourceResult loaded=sourceResults.get(url);if(loaded==null){jobs.get(url).cancel(true);loaded=cachedSource(url,"Playlist refresh deadline exceeded");sourceResults.put(url,loaded);if(selectedUrls.contains(url))publishPlaylistProgress(url,loaded,customSnapshot,en);}if(loaded.failed)errs.add(sourceLabel(url)+": "+loaded.summary);List<Playlist.Channel> rows=loaded.rows;if(!rows.isEmpty()){annotatePlaylistSource(rows,url,customSourceUrls,en);coverage.add(url);all.addAll(rows);}}
     }finally{downloads.shutdownNow();jobs.clear();}
     postRefreshPhase("Combining and deduplicating channels…");
     boolean unchanged=!sourceResults.isEmpty()&&sourceResults.size()==urls.size();
@@ -1033,24 +1046,24 @@ public class MainActivity extends Activity {
     // If every source is confirmed identical, keep the already published merged cache.
     boolean durable=true;for(SourceResult source:sourceResults.values())if(!source.cacheSaved){durable=false;break;}long rawRevision=durable?prefs.getLong("playlistRawRevision",0):-2;String revisionKey="libraryRawRevision."+signature;
     if(unchanged&&(published||havePublishedLibrary)&&!configChanged&&coverage.equals(priorCoverage)&&durable&&rawRevision>=0&&prefs.getLong(revisionKey,-1)==rawRevision){result=null;android.util.Log.i("ToadTVPerf","Playlist content unchanged; skipped full merge");}
-    else result=processLibrary(all,true);
+    else result=processLibrary(all,scope==Playlist.SCOPE_ALL&&retryUrl==null);
     // Preserve a usable snapshot when some sources fail rather than replacing it with an incomplete library.
     Set<String> previousCoverage=new HashSet<>(prefs.getStringSet(coverageKey,Collections.emptySet()));
     if(result==null&&unchanged){/* Existing snapshot already represents these playlists. */}
     else if(retryUrl==null&&!coverage.containsAll(previousCoverage)){if(published)result=null;else{List<List<Playlist.Channel>> prior=readLibrary(signature);if(usableLibrary(prior))result=prior;else if(usableLibrary(result)&&saveLibrary(signature,result))prefs.edit().putStringSet(coverageKey,coverage).apply();}}
     else if((retryUrl==null||coverage.containsAll(previousCoverage))&&usableLibrary(result)&&saveLibrary(signature,result))prefs.edit().putStringSet(coverageKey,coverage).putLong(revisionKey,rawRevision).apply();else if(retryUrl!=null&&!coverage.containsAll(previousCoverage)){List<List<Playlist.Channel>> prior=readLibrary(signature);if(usableLibrary(prior))result=prior;}
-    prefs.edit().putLong(attemptKey,System.currentTimeMillis()).apply();
+    if(scope==Playlist.SCOPE_ALL&&retryUrl==null)prefs.edit().putLong(attemptKey,System.currentTimeMillis()).apply();
    }catch(Exception e){android.util.Log.e("ToadTV","Library refresh failed",e);synchronized(errs){errs.add("Library refresh failed");}}
    finally{
-    PreparedLibrary prepared=null;try{if(result==null&&configChanged)result=readLibrary(signature);if(result!=null)prepared=prepareLibrary(result);}catch(RuntimeException e){android.util.Log.e("ToadTV","Library preparation failed",e);errs.add("Library refresh failed");}final PreparedLibrary ready=prepared;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}final int checkedSources=sourceResults.size();int failuresCount=0;for(SourceResult source:sourceResults.values())if(source.failed)failuresCount++;final int failedSources=failuresCount;sourceResults.clear();
-    runOnUiThread(()->{if(destroyed)return;loading=false;refreshRunning=false;playlistRefreshBusy=false;refreshPhase="";pendingPlaylists.clear();playlistTotal=0;playlistDone=0;if(!customSnapshot.equals(activeCustomUrls())||!en.equals(enabled())){refreshQueued=false;queuedRetry=null;refresh(true);return;}failures=errors;if(checkedSources==0&&failures.isEmpty())for(String url:urls)if(prefs.getBoolean(playlistResultKey(url)+".failed",false))failures.add(sourceLabel(url)+": "+playlistStatus(url));boolean customChanged=(publishedCustomUrls!=null&&!publishedCustomUrls.equals(customSnapshot))||(publishedPublicSources!=null&&!publishedPublicSources.equals(en));boolean applied=ready!=null&&publishPreparedLibrary(ready,urls.isEmpty()||customChanged);if(applied){publishedCustomUrls=new ArrayList<>(customSnapshot);publishedPublicSources=new HashSet<>(en);}else refreshGeoUi();
+    PreparedLibrary prepared=null;try{if(result==null&&configChanged)result=readLibrary(signature);if(result!=null)prepared=prepareLibrary(result);}catch(RuntimeException e){android.util.Log.e("ToadTV","Library preparation failed",e);errs.add("Library refresh failed");}final PreparedLibrary ready=prepared;final ArrayList<String> errors; synchronized(errs){errors=new ArrayList<>(new LinkedHashSet<>(errs));}int checks=0,failuresCount=0;for(Map.Entry<String,SourceResult> source:sourceResults.entrySet())if(selectedUrls.contains(source.getKey())){checks++;if(source.getValue().failed)failuresCount++;}final int checkedSources=checks;final int failedSources=failuresCount;sourceResults.clear();
+    runOnUiThread(()->{if(destroyed)return;loading=false;refreshRunning=false;playlistRefreshBusy=false;refreshPhase="";pendingPlaylists.clear();playlistTotal=0;playlistDone=0;if(!customSnapshot.equals(activeCustomUrls())||!en.equals(enabled())){refreshQueued=false;queuedRetry=null;queuedRefreshScope=0;refresh(true);return;}failures=errors;if(checkedSources==0&&failures.isEmpty())for(String url:urls)if(prefs.getBoolean(playlistResultKey(url)+".failed",false))failures.add(sourceLabel(url)+": "+playlistStatus(url));boolean customChanged=(publishedCustomUrls!=null&&!publishedCustomUrls.equals(customSnapshot))||(publishedPublicSources!=null&&!publishedPublicSources.equals(en));boolean applied=ready!=null&&publishPreparedLibrary(ready,urls.isEmpty()||customChanged);if(applied){publishedCustomUrls=new ArrayList<>(customSnapshot);publishedPublicSources=new HashSet<>(en);}else refreshGeoUi();
      if((force||managementRequested)&&!playing&&!browsingCategories&&list!=null)requestManualListRefresh();
-     int checked=checkedSources;int failedCount=failedSources;long seconds=(android.os.SystemClock.elapsedRealtime()-refreshStarted)/1000;lastRefreshResult=checked==0&&errors.isEmpty()?"Saved channels loaded":errors.contains("Library refresh failed")?"Refresh incomplete • saved channels retained":"Last refresh: "+checked+" playlists • "+failedCount+" failed • "+seconds+"s";prefs.edit().putLong("lastPlaylistRefresh",System.currentTimeMillis()).apply();updateRefreshUi();if(force)Toast.makeText(this,lastRefreshResult,Toast.LENGTH_LONG).show();android.util.Log.i("ToadTVPerf",lastRefreshResult);
-     if(refreshQueued){refreshQueued=false;String next=queuedRetry;queuedRetry=null;refresh(true,next);return;}
+     int checked=checkedSources;int failedCount=failedSources;long seconds=(android.os.SystemClock.elapsedRealtime()-refreshStarted)/1000;lastRefreshResult=checked==0&&errors.isEmpty()?"Saved channels loaded":errors.contains("Library refresh failed")?"Refresh incomplete • saved channels retained":"Last "+scopeLabel(scope).toLowerCase(Locale.ROOT)+" refresh: "+checked+" playlists • "+failedCount+" failed • "+seconds+"s";if(checked>0){SharedPreferences.Editor timestamps=prefs.edit();long finished=System.currentTimeMillis();for(int group:new int[]{Playlist.SCOPE_BUILTIN,Playlist.SCOPE_CUSTOM})if((scope&group)!=0){lastScopedRefresh.put(group,lastRefreshResult);timestamps.putLong("lastPlaylistRefresh."+group,finished);}if(scope==Playlist.SCOPE_ALL&&retryUrl==null)timestamps.putLong("lastPlaylistRefresh",finished);timestamps.apply();}updateRefreshUi();if(force)Toast.makeText(this,lastRefreshResult,Toast.LENGTH_LONG).show();android.util.Log.i("ToadTVPerf",lastRefreshResult);
+     if(refreshQueued){refreshQueued=false;String next=queuedRetry;int nextScope=queuedRefreshScope==0?Playlist.SCOPE_ALL:queuedRefreshScope;queuedRetry=null;queuedRefreshScope=0;refresh(true,next,nextScope);return;}
      if(managementReloadPending){refresh(false);return;}
      if(channels.isEmpty()&&rejected.isEmpty())updateStatus("No channels loaded. Check connection and playlist sources.");
      else if(playing)latestStatus=channels.size()+" channels";
-     if(applied||geoPending==0)scanDeferred=true;guideDeferred=true;scheduleBackgroundJobs();if(scanPlan!=null&&!categoryBackgroundPaused){handler.removeCallbacks(scanPlan);handler.postDelayed(scanPlan,100);}
+     if(applied||geoPending==0)deferScan(scope);guideDeferred=true;scheduleBackgroundJobs();if(scanPlan!=null&&!categoryBackgroundPaused){handler.removeCallbacks(scanPlan);handler.postDelayed(scanPlan,100);}
     });
    }
   }).start();
@@ -1065,9 +1078,9 @@ public class MainActivity extends Activity {
  ExecutorService activeGuidePool;boolean guideManual=false;boolean guideDeferred=false,scanDeferred=false;volatile boolean categoryBackgroundPaused=false;
  volatile int guideGeneration=0;long guideLastFinished=0;String guideActiveUrl="";
  void perfPhase(String phase){Runtime runtime=Runtime.getRuntime();android.util.Log.i("ToadTVPerf",phase+" heapMiB="+((runtime.totalMemory()-runtime.freeMemory())/1048576)+" maxMiB="+(runtime.maxMemory()/1048576)+" scanPending="+geoPending+" guideLoading="+guideLoading);}
- final Runnable autoScanTask=()->{if(!destroyed&&!healthPaused&&!categoryBackgroundPaused&&!refreshRunning&&scanDeferred&&geoPending==0)scanGeoChannels(false);};
+ final Runnable autoScanTask=()->{if(destroyed||healthPaused||categoryBackgroundPaused||refreshRunning||geoPending>0||scanPlan!=null)return;if(queuedAuditScope!=0){int scope=queuedAuditScope;queuedAuditScope=0;scanGeoChannels(true,scope);}else if(scanDeferred){int scope=deferredScanScope==0?Playlist.SCOPE_ALL:deferredScanScope;scanGeoChannels(false,scope);}};
  final Runnable autoGuideTask=()->{if(!destroyed&&!healthPaused&&!playlistRefreshBusy&&!categoryBackgroundPaused&&guideDeferred)loadGuide(false);};
- void scheduleBackgroundJobs(){if(destroyed||healthPaused||categoryBackgroundPaused)return;handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);if(scanDeferred)handler.postDelayed(autoScanTask,5000);if(guideDeferred)handler.postDelayed(autoGuideTask,20000);}
+ void scheduleBackgroundJobs(){if(destroyed||healthPaused||categoryBackgroundPaused)return;handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);if(scanDeferred||queuedAuditScope!=0)handler.postDelayed(autoScanTask,queuedAuditScope!=0?200:5000);if(guideDeferred)handler.postDelayed(autoGuideTask,20000);}
  void pauseCategoryBackground(){
   categoryBackgroundPaused=true;if(scanPlan!=null)handler.removeCallbacks(scanPlan);handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(drainScanResults);handler.removeCallbacks(guideRefresh);
   if(guideLoading&&!guideManual&&activeGuidePool!=null){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;setGuideStatus(guide.isEmpty()?"Deferred while browsing":"Using previously loaded guide");}

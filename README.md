@@ -177,3 +177,6 @@ For v0.2.73+, Fire TV backup file access uses Android's ordinary runtime Storage
 
 ### Direct M3U8 / HLS support (v0.2.74+)
 Settings → General → Custom playlists accepts HTTP(S) channel lists (.m3u/.m3u8) and standalone HLS master/media manifests. A standalone manifest becomes one channel named after the custom playlist; variant playlists and video segments are not imported as channels. The original stream URL, including query parameters, is passed to Media3 HLS playback. Content-based detection also supports HLS endpoints without a .m3u8 suffix. Existing channel lists and adaptive quality are unchanged. Only use streams you are authorized to access; authentication, DRM and regional restrictions are not bypassed.
+
+### Scoped refresh and health checks (v0.2.76+)
+Settings → General separates **Refresh built-in channels**, **Refresh custom channels**, **Check built-in stream health**, and **Check custom stream health**. A scoped refresh downloads only the chosen enabled playlists, rebuilding the combined library with saved data from the other group. Health checks use each stream URL's source provenance, including shared URLs, rather than channel category alone. Disabled sources are excluded; existing non-adult health-check rules remain. Startup continues to load and refresh both groups under the existing cache interval.
