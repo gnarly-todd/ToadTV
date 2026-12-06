@@ -1,6 +1,13 @@
 package com.toadtv.player;
 import java.util.*;import java.text.*;import java.io.*;import javax.xml.parsers.*;import org.xml.sax.*;import org.xml.sax.helpers.DefaultHandler;
 public final class Guide {
+ public static final String DEFAULT_URL="https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz";
+ public static String[] feeds(String configured){
+  String url=configured==null||configured.isEmpty()?DEFAULT_URL:configured;
+  if(url.equals(DEFAULT_URL)||url.endsWith("/epg_ripper_US1.xml.gz"))return new String[]{DEFAULT_URL.replace("US2","US_SPORTS1"),DEFAULT_URL};
+  return new String[]{url};
+ }
+ public static String[] feedNames(String[] feeds){return feeds.length==2?new String[]{"Sports","National"}:new String[]{"Custom"};}
  static String key(String s){return s==null?"":s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");}
  static int digits(String s,int at,int count){int n=0;for(int i=at;i<at+count;i++){int d=s.charAt(i)-'0';if(d<0||d>9)throw new IllegalArgumentException();n=n*10+d;}return n;}
  static long timestamp(String s){try{if(s==null||s.length()<14)return -1;int y=digits(s,0,4),m=digits(s,4,2),d=digits(s,6,2),hour=digits(s,8,2),minute=digits(s,10,2),sec=digits(s,12,2);if(m<1||m>12||d<1||d>31||hour>23||minute>59||sec>60)return -1;

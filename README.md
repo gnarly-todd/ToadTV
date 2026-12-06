@@ -180,3 +180,6 @@ Settings → General → Custom playlists accepts HTTP(S) channel lists (.m3u/.m
 
 ### Scoped refresh and health checks (v0.2.76+)
 Settings → General separates **Refresh built-in channels**, **Refresh custom channels**, **Check built-in stream health**, and **Check custom stream health**. A scoped refresh downloads only the chosen enabled playlists, rebuilding the combined library with saved data from the other group. Health checks use each stream URL's source provenance, including shared URLs, rather than channel category alone. Disabled sources are excluded; existing non-adult health-check rules remain. Startup continues to load and refresh both groups under the existing cache interval.
+
+### Program guide lineup (v0.2.78+)
+The default guide refresh loads Sports (US_SPORTS1) and National (US2). The much larger US_LOCALS1 feed is no longer included automatically, to avoid recurring Fire TV timeouts. Local-channel streaming remains unchanged; local listings not covered by the remaining feeds may be unavailable. An explicitly configured custom XMLTV URL is still supported. Settings → General → Program guide sources shows each guide's latest in-session status and error, and the refresh label names the feed being loaded.
