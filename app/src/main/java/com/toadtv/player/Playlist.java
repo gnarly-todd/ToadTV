@@ -4156,7 +4156,7 @@ public final class Playlist {
  public static void insertSorted(List<Channel> rows,Channel channel,String category){int index=Collections.binarySearch(rows,channel,(a,b)->compareChannels(a,b,category));rows.add(index<0?-index-1:index,channel);}
  public static String channelName(Channel c){return withoutResolution(c.customName.isEmpty()?c.name:c.customName);}
  public static String localName(Channel c,String name){
-  if(!c.customName.isEmpty())name=c.customName;name=withoutResolution(name);
+  if(!c.customName.isEmpty())name=c.customName;else if(usNameEligible(c))name=withoutUsCountryTag(withoutResolution(name));name=withoutResolution(name);
   if(!localCategory(c.category)&&c.customState.isEmpty())return name;
   String[] loc=channelLocation(c);String location=STATE_ORDER.containsKey(loc[0])&&!loc[1].isEmpty()?loc[1]+", "+loc[0]:"";
   if(location.isEmpty())return name;
@@ -4217,7 +4217,7 @@ public final class Playlist {
  public static void markCustom(List<Channel> channels){for(Channel c:channels)c.customStreams.addAll(c.urls);}
  public static void markCustom(List<Channel> channels,String source){markCustom(channels);for(Channel c:channels)c.customSources.computeIfAbsent(source,k->new LinkedHashSet<>()).addAll(c.urls);}
  public static Channel customCopy(Channel c,String source){Channel copy=customCopy(c);Set<String> streams=c.customSources.get(source);copy.urls.removeIf(u->streams==null||!streams.contains(u));copy.resolutionHints.keySet().retainAll(copy.urls);copy.streamOrigins.keySet().retainAll(copy.urls);copy.customStreams.retainAll(copy.urls);copy.customSources.clear();if(!copy.urls.isEmpty())copy.customSources.put(source,new LinkedHashSet<>(copy.urls));return copy;}
- public static Channel customCopy(Channel c){Channel copy=new Channel(c.name,c.id,c.group,c.logo,c.country,c.category,c.city,c.state,c.geoTagged);copy.customName=c.customName;copy.customCity=c.customCity;copy.customState=c.customState;copy.logoUrls.addAll(c.logoUrls);for(String u:c.urls)if(c.customStreams.contains(u)){copy.urls.add(u);copy.customStreams.add(u);if(c.resolutionHints.containsKey(u))copy.resolutionHints.put(u,c.resolutionHints.get(u));if(c.streamOrigins.containsKey(u))copy.streamOrigins.put(u,new LinkedHashSet<>(c.streamOrigins.get(u)));}for(Map.Entry<String,Set<String>> e:c.customSources.entrySet()){Set<String> streams=new LinkedHashSet<>(e.getValue());streams.retainAll(copy.urls);if(!streams.isEmpty())copy.customSources.put(e.getKey(),streams);}return copy;}
+ public static Channel customCopy(Channel c){Channel copy=new Channel(c.name,c.id,c.group,c.logo,c.country,c.category,c.city,c.state,c.geoTagged);copy.mergedKeys=c.mergedKeys;copy.customName=c.customName;copy.customCity=c.customCity;copy.customState=c.customState;copy.logoUrls.addAll(c.logoUrls);for(String u:c.urls)if(c.customStreams.contains(u)){copy.urls.add(u);copy.customStreams.add(u);if(c.resolutionHints.containsKey(u))copy.resolutionHints.put(u,c.resolutionHints.get(u));if(c.streamOrigins.containsKey(u))copy.streamOrigins.put(u,new LinkedHashSet<>(c.streamOrigins.get(u)));}for(Map.Entry<String,Set<String>> e:c.customSources.entrySet()){Set<String> streams=new LinkedHashSet<>(e.getValue());streams.retainAll(copy.urls);if(!streams.isEmpty())copy.customSources.put(e.getKey(),streams);}return copy;}
  public static boolean realUsChannel(Channel c){
   if(c.category.equals(EVENTS))return true;
   String n=norm(c.name),g=norm(c.group);
@@ -4283,6 +4283,36 @@ public final class Playlist {
  public static String withoutResolution(String name){if(name==null)return "";String state="";if(name.matches("(?s).*,\\s*SD\\s*\\)?$")){int comma=name.lastIndexOf(',');state=name.substring(comma);name=name.substring(0,comma);}String clean=RESOLUTION.matcher(name).replaceAll(" ");clean=ATTACHED_NUMERIC.matcher(clean).replaceAll(" ");clean=BARE_QUALITY.matcher(clean).replaceAll(" ");clean=TRAILING_FORMAT.matcher(clean).replaceAll(" ");clean=FPS_LABEL.matcher(clean).replaceAll(" ");clean=EMPTY_BRACKETS.matcher(clean).replaceAll("");clean=CLEAN_SPACES.matcher(clean).replaceAll(" ");clean=EDGE_SEPARATORS.matcher(clean).replaceAll("").trim()+state;return clean.isEmpty()?"Unnamed channel":clean;}
  private static int tokenHeight(String token){token=token.toLowerCase(Locale.ROOT).replaceAll("[\\s_-]","");if(token.contains("x")||token.contains("×")){String[] dims=token.split("[x×]");if(dims.length==2)try{return Integer.parseInt(dims[1]);}catch(NumberFormatException ignored){return 0;}}if(token.matches("\\d+[pi].*"))return Integer.parseInt(token.replaceFirst("[pi].*",""));if(token.matches("\\d{3,4}"))return Integer.parseInt(token);if(token.equals("8k"))return 4320;if(token.equals("4k")||token.equals("uhd")||token.equals("ultrahd"))return 2160;if(token.equals("2k")||token.equals("qhd"))return 1440;if(token.equals("fhd")||token.equals("fullhd"))return 1080;if(token.equals("hd"))return 720;if(token.equals("sd"))return 480;return 0;}
  public static int advertisedHeight(String name){if(name==null)return 0;int best=0;for(Pattern pattern:new Pattern[]{RESOLUTION,ATTACHED_NUMERIC,TRAILING_FORMAT}){Matcher m=pattern.matcher(name);while(m.find())best=Math.max(best,tokenHeight(m.group()));}Matcher bare=BARE_QUALITY.matcher(name);while(bare.find())best=Math.max(best,tokenHeight(bare.group(1)==null?bare.group(2):bare.group(1)));return best;}
+ // Country tags are presentation metadata, not a separate US network.
+ private static final Pattern US_COUNTRY_TAG=Pattern.compile("(?i)\\s*(?:\\(\\s*United\\s+States\\s*\\)|\\[\\s*United\\s+States\\s*\\])");
+ private static final Pattern US_COUNTRY_END=Pattern.compile("(?i)\\s+(?:(?:[-|:]\\s*)?United\\s+States)\\s*$");
+ private static String withoutUsCountryTag(String value){
+  String name=US_COUNTRY_TAG.matcher(value).replaceAll(" ").trim();name=US_COUNTRY_END.matcher(name).replaceFirst("").trim();
+  return name.isEmpty()?value:name.replaceAll("\\s{2,}"," ");
+ }
+ private static boolean usNameEligible(Channel c){
+  return !isDirectHls(c)&&!ADULTS.equals(c.category)&&!FOREIGN.equals(c.category)&&!EVENTS.equals(c.category)&&!MOVIES.equals(c.category)&&!SHOWS.equals(c.category)
+   &&(c.country.isEmpty()||"US".equals(c.country))&&!foreign(c.country,norm(c.group),norm(c.name))&&!foreignLanguage(c.name,c.group,c.id);
+ }
+ private static boolean hasUsCountryTag(Channel c){return usNameEligible(c)&&!withoutUsCountryTag(withoutResolution(c.name)).equals(withoutResolution(c.name));}
+ private static String usCountryIdentity(Channel c){
+  if(!usNameEligible(c))return "";
+  String name=qualityName(withoutUsCountryTag(withoutResolution(c.name)));if(name.isEmpty()||name.equals("unnamed")||name.equals("unnamed channel"))return "";
+  // Keep market and virtual subchannel identity for local affiliates. Never
+  // infer that two generic ABC/CBS/FOX/NBC feeds belong to the same city.
+  if(localCategory(c.category)){
+   String station=stationIdentity(c);if(station.isEmpty())return "";
+   return "us-label:"+c.category+"|"+station+"|"+name;
+  }
+  return "us-label:"+c.category+"|"+name;
+ }
+ private static Set<String> taggedUsIdentities(List<Channel> rows){
+  Set<String> keys=new HashSet<>();for(Channel c:rows)if(hasUsCountryTag(c)){String key=usCountryIdentity(c);if(!key.isEmpty())keys.add(key);}return keys;
+ }
+ private static void retainMergedKeys(Channel first,Channel other){
+  LinkedHashSet<String> keys=new LinkedHashSet<>();keys.add(first.key());keys.addAll(first.mergedKeys);keys.add(other.key());keys.addAll(other.mergedKeys);
+  if(keys.size()>1)first.mergedKeys=Collections.unmodifiableList(new ArrayList<>(keys));
+ }
  private static String qualityName(String name){return norm(withoutResolution(GeoAvailability.clean(name)).replaceAll("(?i)\\b(?:hevc|hdr10|hdr)\\b"," ")).trim();}
  private static String qualityId(String id){return id.toLowerCase(Locale.ROOT).replaceFirst("@"+RESOLUTION_TOKEN+"$","");}
  private static String variantIdentity(Channel c){String name=qualityName(c.name);if(name.isEmpty()||name.equals("unnamed")||localCategory(c.category))return "";return "variant:"+c.category+"|"+c.country+"|"+name;}
@@ -4299,9 +4329,9 @@ public final class Playlist {
   return "local-display:"+c.category+"|"+norm(localName(c,GeoAvailability.clean(c.name))).trim();
  }
  public static List<List<Channel>> mergeLibraryBuckets(List<Channel> accepted,List<Channel> excluded){
-  ArrayList<Channel> good=new ArrayList<>(accepted),bad=new ArrayList<>();Set<String> titles=new HashSet<>();
-  for(Channel c:accepted){String title=localTitleIdentity(c);if(!title.isEmpty())titles.add(title);}
-  for(Channel c:excluded){String title=localTitleIdentity(c);if(!title.isEmpty()&&titles.contains(title))good.add(c);else bad.add(c);}
+  ArrayList<Channel> good=new ArrayList<>(accepted),bad=new ArrayList<>();Set<String> titles=new HashSet<>(),acceptedUs=new HashSet<>(),tagged=taggedUsIdentities(accepted);tagged.addAll(taggedUsIdentities(excluded));
+  for(Channel c:accepted){String title=localTitleIdentity(c);if(!title.isEmpty())titles.add(title);String us=usCountryIdentity(c);if(!us.isEmpty())acceptedUs.add(us);}
+  for(Channel c:excluded){String title=localTitleIdentity(c),us=usCountryIdentity(c);if((!title.isEmpty()&&titles.contains(title))||(!us.isEmpty()&&acceptedUs.contains(us)&&tagged.contains(us)))good.add(c);else bad.add(c);}
   return Arrays.asList(merge(good),merge(bad));
  }
  private static String stationIdentity(Channel c){
@@ -4408,20 +4438,20 @@ public final class Playlist {
  }
  private static String canonicalNetwork(Channel c){
   if(localCategory(c.category)||ADULTS.equals(c.category)||FOREIGN.equals(c.category)||EVENTS.equals(c.category)||(!c.country.isEmpty()&&!"US".equals(c.country)))return "";
-  String name=qualityName(c.name);name=name.replaceFirst("^(?:us|usa) ","");
+  String name=qualityName(usNameEligible(c)?withoutUsCountryTag(withoutResolution(c.name)):c.name);name=name.replaceFirst("^(?:us|usa) ","");
   String key=networkKey(name);return US_NETWORK_KEYS.contains(key)?"network:"+key:"";
  }
  private static void linkIdentity(Map<String,Integer> keys,int[] parent,String key,int index){if(key.isEmpty())return;Integer previous=keys.putIfAbsent(key,index);if(previous!=null)join(parent,previous,index);}
  public static List<Channel> merge(List<Channel> input){
   int[] parent=new int[input.size()];Map<String,Integer> identities=new HashMap<>(),streams=new HashMap<>();Map<String,Set<String>> marketStations=new HashMap<>();
-  String[] stations=new String[input.size()],markets=new String[input.size()],variants=new String[input.size()],titles=new String[input.size()];Set<String> variantGroups=new HashSet<>();
-  for(int i=0;i<input.size();i++){Channel c=input.get(i);parent[i]=i;if(isDirectHls(c)){stations[i]=markets[i]=variants[i]=titles[i]="";continue;}String variant=variants[i]=variantIdentity(c);if(!variant.isEmpty()&&(advertisedHeight(c.name)>0||advertisedHeight(c.id)>0))variantGroups.add(variant);stations[i]=stationIdentity(c);markets[i]=localMarketIdentity(c,stations[i]);titles[i]=localTitleIdentity(c);if(!stations[i].isEmpty()&&!markets[i].isEmpty())marketStations.computeIfAbsent(markets[i],k->new HashSet<>()).add(stations[i]);}
+  String[] stations=new String[input.size()],markets=new String[input.size()],variants=new String[input.size()],titles=new String[input.size()],usLabels=new String[input.size()];Set<String> variantGroups=new HashSet<>(),taggedUs=taggedUsIdentities(input);
+  for(int i=0;i<input.size();i++){Channel c=input.get(i);parent[i]=i;usLabels[i]=usCountryIdentity(c);if(isDirectHls(c)){stations[i]=markets[i]=variants[i]=titles[i]="";continue;}String variant=variants[i]=variantIdentity(c);if(!variant.isEmpty()&&(advertisedHeight(c.name)>0||advertisedHeight(c.id)>0))variantGroups.add(variant);stations[i]=stationIdentity(c);markets[i]=localMarketIdentity(c,stations[i]);titles[i]=localTitleIdentity(c);if(!stations[i].isEmpty()&&!markets[i].isEmpty())marketStations.computeIfAbsent(markets[i],k->new HashSet<>()).add(stations[i]);}
   for(int i=0;i<input.size();i++){Channel c=input.get(i);String station=stations[i],market=markets[i],country=c.country,scope=ADULTS.equals(c.category)?"adult|":FOREIGN.equals(c.category)?"foreign|":"";
    if(isDirectHls(c)){linkIdentity(identities,parent,scope+"id:"+c.id,i);for(String u:c.urls)linkIdentity(streams,parent,(ADULTS.equals(c.category)?"adult|":"")+u,i);continue;}
    String id=qualityId(c.id),name=qualityName(c.name);boolean local=localCategory(c.category);
    // Network-wide IDs are not safe identities for distinct local affiliates.
    boolean genericLocal=local&&Arrays.asList("abc.us","cbs.us","fox.us","nbc.us","abc","cbs","fox","nbc").contains(id);
-   String title=titles[i];if(!title.isEmpty())linkIdentity(identities,parent,scope+title,i);
+   String title=titles[i];if(!title.isEmpty())linkIdentity(identities,parent,scope+title,i);String us=usLabels[i];if(!us.isEmpty()&&taggedUs.contains(us))linkIdentity(identities,parent,us,i);
    if(!station.isEmpty())linkIdentity(identities,parent,scope+station,i);
    else if(!id.isEmpty()&&!genericLocal)linkIdentity(identities,parent,scope+"id:"+id,i);
    else if(!name.isEmpty())linkIdentity(identities,parent,scope+"name:"+name+"|"+country+"|"+(local?c.category+"|"+market:""),i);
@@ -4430,7 +4460,7 @@ public final class Playlist {
    String variant=variants[i];if(variantGroups.contains(variant))linkIdentity(identities,parent,scope+variant,i);String network=canonicalNetwork(c);if(!network.isEmpty())linkIdentity(identities,parent,network,i);
    for(String u:c.urls)linkIdentity(streams,parent,(ADULTS.equals(c.category)?"adult|":"")+u,i);
   }
-  Map<Integer,Channel> m=new LinkedHashMap<>();for(int i=0;i<input.size();i++){Channel c=input.get(i);int key=root(parent,i);Channel old=m.get(key);if(old==null)m.put(key,c);else{for(String u:c.urls)if(!old.urls.contains(u))old.urls.add(u);for(Map.Entry<String,Integer> hint:c.resolutionHints.entrySet())old.resolutionHints.merge(hint.getKey(),hint.getValue(),Math::max);for(Map.Entry<String,Set<String>> origin:c.streamOrigins.entrySet())old.streamOrigins.computeIfAbsent(origin.getKey(),k->new LinkedHashSet<>()).addAll(origin.getValue());old.explicitAdultSource|=c.explicitAdultSource;old.customStreams.addAll(c.customStreams);for(Map.Entry<String,Set<String>> e:c.customSources.entrySet())old.customSources.computeIfAbsent(e.getKey(),k->new LinkedHashSet<>()).addAll(e.getValue());old.geoTagged|=c.geoTagged;if(!valid(old.logo)&&valid(c.logo))old.logo=c.logo;for(String art:c.logoUrls)if(!old.logoUrls.contains(art))old.logoUrls.add(art);if(old.country.isEmpty()||("US".equals(old.country)&&!c.country.isEmpty()&&!"US".equals(c.country)))old.country=c.country;if(old.city.isEmpty()){String market=stationMarket(c);if(!c.city.isEmpty()){old.city=c.city;old.state=c.state;}else if(!market.isEmpty()){String[] loc=market.split(", ",2);old.city=loc[0];old.state=loc[1];}}if(rank(c.category)>rank(old.category))old.category=c.category;String forced=overrideCategory(old.name,old.id);if(forced.isEmpty())forced=overrideCategory(c.name,c.id);if(!forced.isEmpty()&&!old.category.equals(FOREIGN)&&!old.category.equals(ADULTS))old.category=forced;}}
+  Map<Integer,Channel> m=new LinkedHashMap<>();for(int i=0;i<input.size();i++){Channel c=input.get(i);int key=root(parent,i);Channel old=m.get(key);if(old==null)m.put(key,c);else{if((!usLabels[i].isEmpty()&&taggedUs.contains(usLabels[i]))||hasUsCountryTag(old)||!old.mergedKeys.isEmpty()||!c.mergedKeys.isEmpty())retainMergedKeys(old,c);for(String u:c.urls)if(!old.urls.contains(u))old.urls.add(u);for(Map.Entry<String,Integer> hint:c.resolutionHints.entrySet())old.resolutionHints.merge(hint.getKey(),hint.getValue(),Math::max);for(Map.Entry<String,Set<String>> origin:c.streamOrigins.entrySet())old.streamOrigins.computeIfAbsent(origin.getKey(),k->new LinkedHashSet<>()).addAll(origin.getValue());old.explicitAdultSource|=c.explicitAdultSource;old.customStreams.addAll(c.customStreams);for(Map.Entry<String,Set<String>> e:c.customSources.entrySet())old.customSources.computeIfAbsent(e.getKey(),k->new LinkedHashSet<>()).addAll(e.getValue());old.geoTagged|=c.geoTagged;if(!valid(old.logo)&&valid(c.logo))old.logo=c.logo;for(String art:c.logoUrls)if(!old.logoUrls.contains(art))old.logoUrls.add(art);if(old.country.isEmpty()||("US".equals(old.country)&&!c.country.isEmpty()&&!"US".equals(c.country)))old.country=c.country;if(old.city.isEmpty()){String market=stationMarket(c);if(!c.city.isEmpty()){old.city=c.city;old.state=c.state;}else if(!market.isEmpty()){String[] loc=market.split(", ",2);old.city=loc[0];old.state=loc[1];}}if(rank(c.category)>rank(old.category))old.category=c.category;String forced=overrideCategory(old.name,old.id);if(forced.isEmpty())forced=overrideCategory(c.name,c.id);if(!forced.isEmpty()&&!old.category.equals(FOREIGN)&&!old.category.equals(ADULTS))old.category=forced;}}
   ArrayList<Channel> a=new ArrayList<>(m.values());Collections.sort(a,(x,y)->x.name.compareToIgnoreCase(y.name));return a;
  }
  public static final class DownloadResult {public final String body,etag,modified;public final boolean notModified;DownloadResult(String body,String etag,String modified,boolean notModified){this.body=body;this.etag=etag;this.modified=modified;this.notModified=notModified;}}
