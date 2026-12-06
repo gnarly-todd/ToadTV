@@ -1002,7 +1002,7 @@ public class MainActivity extends Activity {
   refreshPhase=managementOnly?"Applying imported channel edits…":force?"Starting "+scopeLabel(scope).toLowerCase(Locale.ROOT)+" playlist refresh…":"Loading saved channels…";pendingPlaylists.clear();pendingPlaylists.addAll(selectedUrls);playlistTotal=selectedUrls.size();playlistDone=0;if(loading)latestStatus="Loading saved channels…";updateRefreshUi();
   // Do not compete with guide downloads or start another health check during refresh.
   handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(guideRefresh);
-  if(guideLoading&&!guideManual&&activeGuidePool!=null){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;}
+  if(guideLoading&&!guideManual&&activeGuidePool!=null&&guideLocalGeneration!=guideGeneration){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;}
   playlistRefreshBusy=true;
   new Thread(()->{
    ArrayList<String> errs=new ArrayList<>();Map<String,SourceResult> sourceResults=new LinkedHashMap<>();boolean published=false;List<List<Playlist.Channel>> result=null;
@@ -1076,14 +1076,14 @@ public class MainActivity extends Activity {
  void updatePlayerGuide(){if(playing&&current!=null&&playerGuide!=null){String v=guideFor(current);playerGuide.setText(v==null?"Guide: "+guideStatus:v);}}
  final Runnable guideRefresh=()->loadGuide();
  ExecutorService activeGuidePool;boolean guideManual=false;boolean guideDeferred=false,scanDeferred=false;volatile boolean categoryBackgroundPaused=false;
- volatile int guideGeneration=0;long guideLastFinished=0;String guideActiveUrl="";
+ volatile int guideGeneration=0,guideLocalGeneration=-1;long guideLastFinished=0;String guideActiveUrl="";
  void perfPhase(String phase){Runtime runtime=Runtime.getRuntime();android.util.Log.i("ToadTVPerf",phase+" heapMiB="+((runtime.totalMemory()-runtime.freeMemory())/1048576)+" maxMiB="+(runtime.maxMemory()/1048576)+" scanPending="+geoPending+" guideLoading="+guideLoading);}
  final Runnable autoScanTask=()->{if(destroyed||healthPaused||categoryBackgroundPaused||refreshRunning||geoPending>0||scanPlan!=null)return;if(queuedAuditScope!=0){int scope=queuedAuditScope;queuedAuditScope=0;scanGeoChannels(true,scope);}else if(scanDeferred){int scope=deferredScanScope==0?Playlist.SCOPE_ALL:deferredScanScope;scanGeoChannels(false,scope);}};
  final Runnable autoGuideTask=()->{if(!destroyed&&!healthPaused&&!playlistRefreshBusy&&!categoryBackgroundPaused&&guideDeferred)loadGuide(false);};
  void scheduleBackgroundJobs(){if(destroyed||healthPaused||categoryBackgroundPaused)return;handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);if(scanDeferred||queuedAuditScope!=0)handler.postDelayed(autoScanTask,queuedAuditScope!=0?200:5000);if(guideDeferred)handler.postDelayed(autoGuideTask,20000);}
  void pauseCategoryBackground(){
   categoryBackgroundPaused=true;if(scanPlan!=null)handler.removeCallbacks(scanPlan);handler.removeCallbacks(autoScanTask);handler.removeCallbacks(autoGuideTask);handler.removeCallbacks(drainScanResults);handler.removeCallbacks(guideRefresh);
-  if(guideLoading&&!guideManual&&activeGuidePool!=null){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;setGuideStatus(guide.isEmpty()?"Deferred while browsing":"Using previously loaded guide");}
+  if(guideLoading&&!guideManual&&activeGuidePool!=null&&guideLocalGeneration!=guideGeneration){++guideGeneration;activeGuidePool.shutdownNow();activeGuidePool=null;guideLoading=false;guideDeferred=true;setGuideStatus(guide.isEmpty()?"Deferred while browsing":"Using previously loaded guide");}
   else if(!guideLoading)guideDeferred=true;
   updateScanKeepAwake();
  }
@@ -1109,15 +1109,27 @@ public class MainActivity extends Activity {
   guideFeedStatus.clear();for(String name:names)guideFeedStatus.put(name,"Queued");guideFeedStatus.put(names[0],"Loading…");setGuideStatus("Loading "+names[0]+" (0/"+feeds.length+")");
   final ExecutorService pool=Executors.newSingleThreadExecutor();activeGuidePool=pool;final CompletionService<Map.Entry<Integer,Map<String,String>>> completion=new ExecutorCompletionService<>(pool);
   final long now=System.currentTimeMillis();
-  for(int i=0;i<feeds.length;i++){final int n=i;completion.submit(()->{try{return new AbstractMap.SimpleImmutableEntry<>(n,Guide.download(feeds[n],now,feeds.length==1?100:45));}catch(Exception e){android.util.Log.w("ToadTV","Guide "+names[n]+" failed",e);return new AbstractMap.SimpleImmutableEntry<Integer,Map<String,String>>(n,Collections.singletonMap("",e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}});}
+  for(int i=0;i<feeds.length;i++){final int n=i;completion.submit(()->{try{
+   android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+   Map<String,String> data;
+   if(Guide.LOCAL_URL.equals(feeds[n])){
+    if(generation!=guideGeneration||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException("Guide canceled");
+    guideLocalGeneration=generation;
+    data=Guide.loadLocal(new File(getCacheDir(),"local-guide-v1.xml.gz"),(phase,bytes,total)->{
+     String message=phase+" • "+String.format(Locale.US,"%.1f",bytes/1000000.0)+" MB"+(total>0?" / "+String.format(Locale.US,"%.1f",total/1000000.0)+" MB":"");
+     runOnUiThread(()->{if(destroyed||generation!=guideGeneration||!guideLoading)return;guideFeedStatus.put(names[n],message);setGuideStatus("Local ("+n+"/"+feeds.length+") • "+message);});
+    });
+   }else data=Guide.download(feeds[n],System.currentTimeMillis(),feeds.length==1?100:45);
+   return new AbstractMap.SimpleImmutableEntry<>(n,data);
+  }catch(Exception e){android.util.Log.w("ToadTV","Guide "+names[n]+" failed",e);return new AbstractMap.SimpleImmutableEntry<Integer,Map<String,String>>(n,Collections.singletonMap("",e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()));}});}
   new Thread(()->{
-   Map<String,String> entries=new HashMap<>();ArrayList<String> errors=new ArrayList<>();int done=0;final long deadline=android.os.SystemClock.elapsedRealtime()+120000L;
+   Map<String,String> entries=new HashMap<>();ArrayList<String> errors=new ArrayList<>();int done=0;final long deadline=android.os.SystemClock.elapsedRealtime()+Guide.refreshBudgetSeconds(feeds)*1000L;
    try{while(done<feeds.length&&generation==guideGeneration&&!Thread.currentThread().isInterrupted()){long remaining=deadline-android.os.SystemClock.elapsedRealtime();if(remaining<=0){errors.add("Remaining feeds timed out");break;}Future<Map.Entry<Integer,Map<String,String>>> f=completion.poll(Math.min(1000,remaining),TimeUnit.MILLISECONDS);if(f==null)continue;Map.Entry<Integer,Map<String,String>> result=f.get();done++;Map<String,String> data=result.getValue();final String name=names[result.getKey()];final String outcome;if(data.containsKey("")){outcome="Failed: "+data.get("");errors.add(name+": "+data.get(""));}else if(data.isEmpty()){outcome="No current entries";errors.add(name+": no current entries");}else{outcome="Loaded • "+data.size()+" entries";entries.putAll(data);}
-    final Map<String,String> partial=new HashMap<>(entries);final int progress=done;runOnUiThread(()->{if(destroyed||generation!=guideGeneration)return;guideFeedStatus.put(name,outcome);if(progress<names.length)guideFeedStatus.put(names[progress],"Loading…");guide=partial;guideMatches.clear();rowDetails.clear();setGuideStatus((progress<names.length?"Loading "+names[progress]:"Finishing guides")+" ("+progress+"/"+feeds.length+") • "+partial.size()+" entries");refreshGeoUi();});
+    final Map<String,String> partial=new HashMap<>(entries);final int progress=done;runOnUiThread(()->{if(destroyed||generation!=guideGeneration)return;guideFeedStatus.put(name,outcome);if(progress<names.length&&"Queued".equals(guideFeedStatus.get(names[progress])))guideFeedStatus.put(names[progress],"Loading…");guide=partial;guideMatches.clear();rowDetails.clear();if(progress>=names.length||!Guide.LOCAL_URL.equals(feeds[progress])||guideLocalGeneration!=generation)setGuideStatus((progress<names.length?"Loading "+names[progress]:"Finishing guides")+" ("+progress+"/"+feeds.length+") • "+partial.size()+" entries");refreshGeoUi();});
    }}catch(Exception e){errors.add(e.getClass().getSimpleName());}finally{pool.shutdownNow();}
    if(generation!=guideGeneration||Thread.currentThread().isInterrupted())return;
    final Map<String,String> ready=new HashMap<>(entries);final String issues=android.text.TextUtils.join("; ",errors);
-   runOnUiThread(()->{if(destroyed||generation!=guideGeneration)return;guideLoading=false;activeGuidePool=null;guideLastFinished=android.os.SystemClock.elapsedRealtime();for(String name:names){String state=guideFeedStatus.get(name);if("Loading…".equals(state)||"Queued".equals(state))guideFeedStatus.put(name,"Failed: refresh ended before completion");}guide=ready;perfPhase("guide-finished");guideMatches.clear();rowDetails.clear();int matched=ready.size();setGuideStatus(ready.isEmpty()?"Unavailable: "+(issues.isEmpty()?"No current entries":issues):matched+" guide entries"+(issues.isEmpty()?"":" • Partial: "+issues));refreshGeoUi();handler.postDelayed(guideRefresh,900000L);});
+   runOnUiThread(()->{if(destroyed||generation!=guideGeneration)return;guideLoading=false;guideLocalGeneration=-1;activeGuidePool=null;guideLastFinished=android.os.SystemClock.elapsedRealtime();for(String name:names){String state=guideFeedStatus.get(name);if(state==null||(!state.startsWith("Loaded")&&!state.startsWith("Failed")&&!state.equals("No current entries")))guideFeedStatus.put(name,"Failed: refresh ended before completion");}guide=ready;perfPhase("guide-finished");guideMatches.clear();rowDetails.clear();int matched=ready.size();setGuideStatus(ready.isEmpty()?"Unavailable: "+(issues.isEmpty()?"No current entries":issues):matched+" guide entries"+(issues.isEmpty()?"":" • Partial: "+issues));refreshGeoUi();handler.postDelayed(guideRefresh,900000L);});
   }).start();
  }
 

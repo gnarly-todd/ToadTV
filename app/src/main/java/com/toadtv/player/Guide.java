@@ -2,12 +2,17 @@ package com.toadtv.player;
 import java.util.*;import java.text.*;import java.io.*;import javax.xml.parsers.*;import org.xml.sax.*;import org.xml.sax.helpers.DefaultHandler;
 public final class Guide {
  public static final String DEFAULT_URL="https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz";
+ public static final String LOCAL_URL=DEFAULT_URL.replace("US2","US_LOCALS1");
+ public static final int LOCAL_DOWNLOAD_SECONDS=480,LOCAL_PARSE_SECONDS=300;
+ public static final long LOCAL_CACHE_TTL=6*60*60*1000L,LOCAL_MAX_COMPRESSED=128L*1024*1024,LOCAL_MAX_XML=2L*1024*1024*1024;
+ public interface Progress {void update(String phase,long bytes,long total);}
+ public static int refreshBudgetSeconds(String[] feeds){int seconds=30;for(String feed:feeds)seconds+=LOCAL_URL.equals(feed)?LOCAL_DOWNLOAD_SECONDS+LOCAL_PARSE_SECONDS+30:feeds.length==1?110:55;return seconds;}
  public static String[] feeds(String configured){
   String url=configured==null||configured.isEmpty()?DEFAULT_URL:configured;
-  if(url.equals(DEFAULT_URL)||url.endsWith("/epg_ripper_US1.xml.gz"))return new String[]{DEFAULT_URL.replace("US2","US_SPORTS1"),DEFAULT_URL};
+  if(url.equals(DEFAULT_URL)||url.endsWith("/epg_ripper_US1.xml.gz"))return new String[]{DEFAULT_URL.replace("US2","US_SPORTS1"),DEFAULT_URL,LOCAL_URL};
   return new String[]{url};
  }
- public static String[] feedNames(String[] feeds){return feeds.length==2?new String[]{"Sports","National"}:new String[]{"Custom"};}
+ public static String[] feedNames(String[] feeds){return feeds.length==3?new String[]{"Sports","National","Local"}:new String[]{LOCAL_URL.equals(feeds[0])?"Local":"Custom"};}
  static String key(String s){return s==null?"":s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");}
  static int digits(String s,int at,int count){int n=0;for(int i=at;i<at+count;i++){int d=s.charAt(i)-'0';if(d<0||d>9)throw new IllegalArgumentException();n=n*10+d;}return n;}
  static long timestamp(String s){try{if(s==null||s.length()<14)return -1;int y=digits(s,0,4),m=digits(s,4,2),d=digits(s,6,2),hour=digits(s,8,2),minute=digits(s,10,2),sec=digits(s,12,2);if(m<1||m>12||d<1||d>31||hour>23||minute>59||sec>60)return -1;
@@ -17,11 +22,57 @@ public final class Guide {
  }catch(Exception e){return -1;}}
  static String matchKey(String s){if(s==null)return "";return key(s.replaceFirst("(?i)\\.us\\d*$","").replaceAll("(?i)[\\s._-]+(?:HD|FHD|UHD|SD|4K|[0-9]{3,4}[pi])(?=$|[\\s._-])","").replaceAll("(?i)[\\s._-]+(?:East)(?=$|[\\s._-])",""));}
  static final class BoundedInput extends FilterInputStream {
-  final long deadline,max;long count;
-  BoundedInput(InputStream in,long deadline,long max){super(in);this.deadline=deadline;this.max=max;}
-  void check()throws IOException{if(Thread.currentThread().isInterrupted()||System.nanoTime()>deadline)throw new IOException("Guide deadline exceeded");if(count>max)throw new IOException("Guide size limit exceeded");}
+  final long deadline,max;long count,lastReport;final Progress progress;final String phase;final long total;
+  BoundedInput(InputStream in,long deadline,long max){this(in,deadline,max,null,"",-1);}
+  BoundedInput(InputStream in,long deadline,long max,Progress progress,String phase,long total){super(in);this.deadline=deadline;this.max=max;this.progress=progress;this.phase=phase;this.total=total;}
+  void check()throws IOException{if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Guide canceled");long now=System.nanoTime();if(now>deadline)throw new IOException("Guide deadline exceeded");if(count>max)throw new IOException("Guide size limit exceeded");if(progress!=null&&now-lastReport>=3000000000L){lastReport=now;progress.update(phase,count,total);}}
   @Override public int read()throws IOException{check();int n=super.read();if(n>=0)count++;check();return n;}
   @Override public int read(byte[] b,int off,int len)throws IOException{check();int n=super.read(b,off,len);if(n>0)count+=n;check();return n;}
+ }
+ // Download large local feed to disk first; do not discard a complete download
+ // simply because decompression or XML parsing is slower than the network.
+ static void fetchLocal(File cache,Progress progress)throws Exception{
+  if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Guide canceled");
+  File dir=cache.getAbsoluteFile().getParentFile();
+  if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Guide cache directory unavailable");
+  File temp=File.createTempFile("local-guide-",".part",dir);
+  java.net.HttpURLConnection connection=null;
+  try{
+   connection=(java.net.HttpURLConnection)new java.net.URL(LOCAL_URL).openConnection();
+   connection.setConnectTimeout(15000);connection.setReadTimeout(30000);
+   connection.setRequestProperty("User-Agent","ToadTV XMLTV");connection.setRequestProperty("Accept-Encoding","identity");
+   long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCAL_DOWNLOAD_SECONDS);
+   int status=connection.getResponseCode();if(status!=200)throw new IOException("HTTP "+status);
+   long total=connection.getContentLength();if(total>LOCAL_MAX_COMPRESSED)throw new IOException("Local guide compressed size limit exceeded");
+   if(total>0&&dir.getUsableSpace()<total+8L*1024*1024)throw new IOException("Not enough space for local guide");
+   if(progress!=null)progress.update("Downloading",0,total);
+   long copied=0;
+   try(InputStream in=new BoundedInput(connection.getInputStream(),deadline,LOCAL_MAX_COMPRESSED,progress,"Downloading",total);
+       OutputStream out=new BufferedOutputStream(new FileOutputStream(temp),65536)){
+    byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){out.write(buf,0,n);copied+=n;}
+   }
+   if(copied==0||(total>0&&copied!=total))throw new IOException("Incomplete local guide download");
+   try(InputStream in=new FileInputStream(temp)){if(in.read()!=31||in.read()!=139)throw new IOException("Local guide is not a gzip file");}
+   if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Guide canceled");
+   if(!temp.renameTo(cache))throw new IOException("Cannot save downloaded local guide");
+   cache.setLastModified(System.currentTimeMillis());
+  }finally{if(connection!=null)connection.disconnect();if(temp.exists())temp.delete();}
+ }
+ static Map<String,String> parseLocalFile(File cache,Progress progress)throws Exception{
+  long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCAL_PARSE_SECONDS);
+  if(progress!=null)progress.update("Processing saved XML",0,-1);
+  try(InputStream file=new BufferedInputStream(new FileInputStream(cache),65536);
+      InputStream raw=new java.util.zip.GZIPInputStream(file,65536);
+      InputStream xml=new BoundedInput(raw,deadline,LOCAL_MAX_XML,progress,"Processing saved XML",-1)){
+   return parseInput(new InputSource(xml),System.currentTimeMillis());
+  }
+ }
+ public static Map<String,String> loadLocal(File cache,Progress progress)throws Exception{
+  long now=System.currentTimeMillis(),age=now-cache.lastModified();
+  boolean fresh=cache.isFile()&&cache.length()>0&&age>=0&&age<LOCAL_CACHE_TTL;
+  if(!fresh)fetchLocal(cache,progress);else if(progress!=null)progress.update("Using saved download",cache.length(),cache.length());
+  try{return parseLocalFile(cache,progress);}
+  catch(org.xml.sax.SAXException|java.util.zip.ZipException|java.io.EOFException invalid){cache.delete();throw invalid;}
  }
  public static Map<String,String> download(String url,long now)throws Exception{return download(url,now,90);}
  public static Map<String,String> download(String url,long now,int seconds)throws Exception {
