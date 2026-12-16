@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 22; targetSdk 29; versionCode 90; versionName '0.2.82' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 22; targetSdk 29; versionCode 91; versionName '0.2.83' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {
@@ -21,6 +21,7 @@ dependencies {
     // Backport Java 8 collection/default methods to Fire OS 5 / Android 5.1.
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation 'com.caverock:androidsvg-aar:1.4'
+    implementation 'com.wireguard.android:tunnel:1.0.20250531'
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
     implementation "androidx.media3:media3-exoplayer-dash:$media3Version"

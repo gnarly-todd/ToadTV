@@ -17,8 +17,8 @@ import org.json.*;
 /** In-app game schedule and official broadcaster pages. Pages are not assumed to be live streams. */
 final class NflGameCenter {
  static final String CATEGORY="NFL Live Games";
- private static final String[] LABELS={"Prime Video on Twitch • US • Thursday games","NFL on YouTube • US • selected events only","Tubi • US • selected events only","5 / 5Action • UK • regional access","7plus • Australia • regional access / sign-in","TVNZ+ • New Zealand • regional access / sign-in"};
- private static final String[] URLS={"https://www.twitch.tv/primevideo","https://www.youtube.com/@NFL/streams","https://tubitv.com/category/sports_on_tubi","https://www.channel5.com/nfl","https://7plus.com.au/","https://www.tvnz.co.nz/sport/nfl"};
+ private static final String[] LABELS={"Prime Video on Twitch • US • Thursday games","NFL on YouTube • US • selected events only","Tubi • US • selected events only","5 / 5Action • UK • regional access","7plus • Australia • regional access / sign-in","TVNZ+ • New Zealand • regional access / sign-in","Virgin Media Play • Ireland • selected games","M6+ • France • selected games / sign-in","RTL+ • Germany • online access may require subscription"};
+ private static final String[] URLS={"https://www.twitch.tv/primevideo","https://www.youtube.com/@NFL/streams","https://tubitv.com/category/sports_on_tubi","https://www.channel5.com/nfl","https://7plus.com.au/","https://www.tvnz.co.nz/sport/nfl","https://play.virginmediatelevision.ie/","https://www.m6.fr/m6plus/direct-m6-f_999","https://plus.rtl.de/"};
  private final MainActivity activity;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ArrayList<Game> games=new ArrayList<>();
@@ -28,7 +28,7 @@ final class NflGameCenter {
  NflGameCenter(MainActivity a){activity=a;}
  void show(){
   dialog=new Dialog(activity,android.R.style.Theme_Material_NoActionBar);
-  dialog.setOnDismissListener(d->{closed=true;handler.removeCallbacksAndMessages(null);disposeWeb();});
+  dialog.setOnDismissListener(d->{closed=true;handler.removeCallbacksAndMessages(null);disposeWeb();activity.vpn.disconnect();});
   dialog.setOnKeyListener((d,key,event)->{if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP){if(custom!=null)hideCustom();else if(!browsing)showGames();else dialog.dismiss();}return true;});
   showGames();dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);
   refreshTask.run();
@@ -38,7 +38,7 @@ final class NflGameCenter {
  }
  private void showGames(){
   disposeWeb();browsing=true;base(CATEGORY);
-  LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to categories",v->dialog.dismiss()));activity.addButton(actions,activity.button("Refresh schedule",v->load()));activity.addButton(actions,activity.button("Broadcasters",v->choose(null)));screen.addView(actions);
+  LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to categories",v->dialog.dismiss()));activity.addButton(actions,activity.button("Refresh schedule",v->load()));activity.addButton(actions,activity.button("Broadcasters",v->choose(null)));activity.addButton(actions,activity.button("VPN",v->activity.vpn.show()));screen.addView(actions);
   status=activity.secondary("Loading schedule…",14);screen.addView(status);
   list=new ListView(activity);list.setBackgroundColor(MainActivity.BG);list.setFocusable(true);list.setFocusableInTouchMode(true);
   screen.addView(list,new LinearLayout.LayoutParams(-1,0,1));
@@ -63,8 +63,8 @@ final class NflGameCenter {
  }
  private void open(int index){
   disposeWeb();browsing=false;base(LABELS[index]);
-  LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to games",v->showGames()));activity.addButton(actions,activity.button("Other source",v->choose(null)));activity.addButton(actions,activity.button("Reload",v->{if(web!=null)web.reload();}));screen.addView(actions);
-  TextView note=activity.secondary("Official site inside ToadTV • playback depends on provider and device; no region or account bypass",12);screen.addView(note);
+  LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to games",v->showGames()));activity.addButton(actions,activity.button("Other source",v->choose(null)));activity.addButton(actions,activity.button("Reload",v->{if(web!=null)web.reload();}));activity.addButton(actions,activity.button("VPN",v->activity.vpn.show()));screen.addView(actions);
+  TextView note=activity.secondary("Official site inside ToadTV • regional terms, sign-in and device compatibility still apply",12);screen.addView(note);
   frame=new FrameLayout(activity);screen.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   web=new WebView(activity);web.setBackgroundColor(Color.BLACK);frame.addView(web,new FrameLayout.LayoutParams(-1,-1));WebSettings settings=web.getSettings();
   settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setMediaPlaybackRequiresUserGesture(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setSupportMultipleWindows(false);
