@@ -1,6 +1,6 @@
 plugins { id 'com.android.application' }
 android { namespace 'com.toadtv.player'; compileSdk 35
- defaultConfig { applicationId 'com.toadtv.player'; minSdk 22; targetSdk 29; versionCode 95; versionName '0.2.87' }
+ defaultConfig { applicationId 'com.toadtv.player'; minSdk 22; targetSdk 29; versionCode 96; versionName '0.2.88' }
  signingConfigs {
   release {
    if (System.getenv('TOADTV_KEYSTORE')) {
@@ -51,3 +51,38 @@ tasks.register('prepareCategoryAssets') {
  }
 }
 tasks.named('preBuild').configure { dependsOn tasks.named('prepareCategoryAssets') }
+
+def nflAssets = layout.buildDirectory.dir('generated/nflAssets')
+android.sourceSets.main.assets.srcDir(nflAssets)
+tasks.register('prepareNflAssets') {
+ outputs.dir(nflAssets)
+ doLast {
+  def dest = new File(nflAssets.get().asFile, 'nfl')
+  dest.mkdirs()
+  def codes = 'ari atl bal buf car chi cin cle dal den det gb hou ind jax kc lac lar lv mia min ne no nyg nyj phi pit sea sf tb ten wsh'.split(' ')
+  def pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+  try {
+   def jobs = codes.collect { code -> pool.submit({
+    def file = new File(dest, code+'.png')
+    if(file.isFile() && file.length()>1000) return
+    for(def name : (code=='lar'?['lar','la']:code=='wsh'?['wsh','was']:[code])) {
+     try {
+      def conn = new URL("https://a.espncdn.com/i/teamlogos/nfl/500/${name}.png").openConnection()
+      conn.connectTimeout=5000; conn.readTimeout=6000
+      conn.setRequestProperty('User-Agent','Mozilla/5.0')
+      def img = conn.inputStream.withCloseable { javax.imageio.ImageIO.read(it) }
+      if(img==null || Math.max(img.width,img.height)<64) throw new IOException('Invalid logo')
+      def scaled=new java.awt.image.BufferedImage(160,160,java.awt.image.BufferedImage.TYPE_INT_ARGB)
+      def graphics=scaled.createGraphics()
+      try { graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC); double scale=Math.min(160.0/img.width,160.0/img.height); int w=Math.round(img.width*scale) as int; int h=Math.round(img.height*scale) as int; graphics.drawImage(img,(160-w).intdiv(2),(160-h).intdiv(2),w,h,null) } finally { graphics.dispose() }
+      javax.imageio.ImageIO.write(scaled,'png',file)
+      logger.lifecycle("NFL team artwork: "+code)
+      return
+     } catch(Exception e) { logger.warn("NFL artwork unavailable for "+name+": "+e.message) }
+    }
+   } as Runnable) }
+   jobs.each { it.get() }
+  } finally { pool.shutdownNow() }
+ }
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('prepareNflAssets') }
