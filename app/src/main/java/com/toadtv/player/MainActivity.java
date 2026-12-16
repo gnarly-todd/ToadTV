@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
   final Map<String,Integer> counts=new HashMap<>();final ArrayList<String> visible=new ArrayList<>();
   CategoryAdapter(){counts.putAll(cachedCategoryCounts);for(String key:categoryKeys())if(categoryEnabled(key))visible.add(key);}
   void applyCounts(){counts.clear();counts.putAll(cachedCategoryCounts);ArrayList<String> keys=new ArrayList<>();for(String key:categoryKeys())if(categoryEnabled(key))keys.add(key);if(!keys.equals(visible)){visible.clear();visible.addAll(keys);notifyDataSetChanged();}else if(categoryGrid!=null&&categoryGrid.getAdapter()==this){int first=categoryGrid.getFirstVisiblePosition();for(int i=0;i<categoryGrid.getChildCount();i++){int pos=first+i;if(pos<0||pos>=visible.size())continue;View v=categoryGrid.getChildAt(i);Object tag=v==null?null:v.getTag();if(tag instanceof Object[]&&((Object[])tag).length==3){TextView count=(TextView)((Object[])tag)[2];String label=countLabel(visible.get(pos));if(!label.contentEquals(count.getText()))count.setText(label);}}}}
-  String countLabel(String key){if(Playlist.ADULTS.equals(key)&&!adultsUnlocked)return "PIN protected";if(loading&&channels.isEmpty())return "Loading…";if(!counts.containsKey(key))return "Counting…";int n=counts.get(key);return n+(n==1?" channel":" channels");}
+  String countLabel(String key){if(NflGameCenter.CATEGORY.equals(key))return "Live & upcoming games";if(Playlist.ADULTS.equals(key)&&!adultsUnlocked)return "PIN protected";if(loading&&channels.isEmpty())return "Loading…";if(!counts.containsKey(key))return "Counting…";int n=counts.get(key);return n+(n==1?" channel":" channels");}
   void updateCounts(){requestCategoryCountRefresh(100);}
   @Override public int getCount(){return visible.size();}
   @Override public Object getItem(int position){return visible.get(position);}
@@ -135,12 +135,13 @@ public class MainActivity extends Activity {
     LinearLayout labels=new LinearLayout(MainActivity.this);labels.setOrientation(1);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=dp(9);tile.addView(labels,lp);
     name=heading("",15);name.setPadding(0,0,0,dp(3));name.setMaxLines(3);labels.addView(name);count=secondary("",12);count.setPadding(0,0,0,0);labels.addView(count);tile.setTag(new Object[]{glyph,name,count});
    }else{tile=(LinearLayout)convertView;Object[] views=(Object[])tile.getTag();glyph=(ImageView)views[0];name=(TextView)views[1];count=(TextView)views[2];}
-   String key=visible.get(position);int art=isCustomCategory(key)?19:LogoArt.index(key);if(art==17)art=15;glyph.setImageDrawable(new LogoArt(art,LogoArt.tone(art)));int n=counts.getOrDefault(key,0);
+   String key=visible.get(position);int art=isCustomCategory(key)?19:LogoArt.index(NflGameCenter.CATEGORY.equals(key)?"NFL":key);if(art==17)art=15;glyph.setImageDrawable(new LogoArt(art,LogoArt.tone(art)));int n=counts.getOrDefault(key,0);
    tile.setBackground(interactive(Playlist.ADULTS.equals(key)?0xff332333:CARD,false));name.setText(categoryTitle(key));count.setText(countLabel(key));return tile;
   }
  }
  android.graphics.drawable.GradientDrawable tileBackground(int color,int stroke){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(11));d.setStroke(dp(2),stroke);return d;}
  void openChannels(String name,boolean favoritesOnly,boolean searchAll){
+  if(NflGameCenter.CATEGORY.equals(name)&&!favoritesOnly&&!searchAll){new NflGameCenter(this).show();return;}
   if(!Playlist.ADULTS.equals(name))adultsUnlocked=false;if(Playlist.ADULTS.equals(name)&&!adultsUnlocked){adultPin(()->openChannels(name,favoritesOnly,searchAll));return;}if(name!=null)category=name;browsingCategories=false;onlyFav=favoritesOnly;globalSearch=searchAll;query="";selected=0;selectedChannelKey=null;channelScreen();
  }
  void channelScreen(){
@@ -791,7 +792,7 @@ public class MainActivity extends Activity {
  boolean isCustomCategory(String key){return key!=null&&key.startsWith("custom:");}
  void ensureCustomTitles(){Set<String> used=new HashSet<>();SharedPreferences.Editor edit=prefs.edit();ArrayList<String> urls=customUrls();for(int i=0;i<urls.size();i++){String url=urls.get(i),title=prefs.getString(customNameKey(url),"").trim();if(title.isEmpty())title="Playlist "+(i+1);String base=title;int n=2;while(!used.add(title.toLowerCase(Locale.ROOT)))title=base+" ("+(n++)+")";edit.putString(customNameKey(url),title);}edit.apply();}
  String categoryTitle(String key){if(!isCustomCategory(key))return key;for(String url:customUrls())if(customCategoryKey(url).equals(key))return "Custom: "+prefs.getString(customNameKey(url),"Playlist");return "Custom playlist";}
- List<String> categoryKeys(){ArrayList<String> keys=new ArrayList<>();for(String key:Playlist.CATEGORIES)if(!Playlist.CUSTOM.equals(key))keys.add(key);for(String url:activeCustomUrls())keys.add(customCategoryKey(url));return keys;}
+ List<String> categoryKeys(){ArrayList<String> keys=new ArrayList<>();for(String key:Playlist.CATEGORIES)if(!Playlist.CUSTOM.equals(key)){keys.add(key);if("NFL".equals(key))keys.add(NflGameCenter.CATEGORY);}for(String url:activeCustomUrls())keys.add(customCategoryKey(url));return keys;}
  List<Playlist.Channel> customRows(String key){List<Playlist.Channel> rows=customChannels.get(key);return rows==null?Collections.emptyList():rows;}
  boolean customCategoryActive(String key){for(String url:activeCustomUrls())if(customCategoryKey(url).equals(key))return true;return false;}
 
