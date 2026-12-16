@@ -41,14 +41,19 @@ final class NflVpn {
   LinearLayout root=a.column();root.addView(a.heading("ToadTV VPN",24));
   root.addView(a.secondary("WireGuard is built into ToadTV. Only ToadTV traffic uses the tunnel. Free providers may log activity or block streaming. Use profiles you trust; broadcaster conditions still apply.",14));
   status=a.secondary(state==Tunnel.State.UP?"Tunnel active (handshake not verified)":"Disconnected",15);root.addView(status);
-  LinearLayout top=a.row();a.addButton(top,a.button("Free VPNBook profiles",v->generator()));a.addButton(top,a.button("Import .conf",v->pick()));a.addButton(top,a.button("Paste profile",v->paste()));root.addView(top);
+  LinearLayout top=a.row();a.addButton(top,a.button("Free VPN profiles",v->chooseProvider()));a.addButton(top,a.button("Import .conf",v->pick()));a.addButton(top,a.button("Paste profile",v->paste()));root.addView(top);
   input=new EditText(a);input.setTextColor(MainActivity.FG);input.setHintTextColor(MainActivity.MUTED);input.setHint("WireGuard configuration • not saved");input.setTextSize(13);input.setGravity(Gravity.TOP);input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);input.setSingleLine(false);input.setHorizontallyScrolling(false);input.setBackgroundColor(MainActivity.CARD);root.addView(input,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout actions=a.row();a.addButton(actions,a.button("Connect",v->requestConnect()));a.addButton(actions,a.button("Disconnect",v->disconnect()));a.addButton(actions,a.button("Back",v->controls.dismiss()));root.addView(actions);
-  root.addView(a.secondary("VPNBook: free UK, Germany and France profiles expire after 7 days. Other regions require a compatible provider profile. Android will ask for VPN permission.",12));
+  root.addView(a.secondary("Free profile providers list UK, Germany, France, Australia, Ireland and New Zealand. Temporary profiles expire in 5–7 days; slots and playback are not guaranteed. Android will ask for VPN permission.",12));
   controls.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);controls.setContentView(root);controls.setOnDismissListener(d->{if(input!=null)input.setText("");input=null;status=null;controls=null;});controls.show();controls.getWindow().setLayout(-1,-1);
  }
  private void message(String value){if(status!=null)status.setText(value);}
- private void generator(){
+ private void chooseProvider(){
+  String[] labels={"VPNBook • UK / Germany / France","VPN Jantit • Australia","VPN Jantit • Ireland","GrokSSH • New Zealand (limited slots)"};
+  String[] sites={"https://www.vpnbook.com/freevpn/wireguard-vpn","https://www.vpnjantit.com/free-wireguard-australia","https://www.vpnjantit.com/free-wireguard-ireland","https://grokssh.com/wireguard/new-zealand/"};
+  new AlertDialog.Builder(a).setTitle("Free WireGuard profile providers").setItems(labels,(d,index)->generator(sites[index])).setNegativeButton("Cancel",null).show();
+ }
+ private void generator(String address){
   Dialog page=new Dialog(a,android.R.style.Theme_Material_NoActionBar);LinearLayout root=a.column();root.addView(a.heading("Free WireGuard profile generator",22));
   LinearLayout actions=a.row();a.addButton(actions,a.button("Back to VPN",v->page.dismiss()));a.addButton(actions,a.button("Paste copied config",v->{paste();page.dismiss();}));root.addView(actions);
   root.addView(a.secondary("Choose a location and port, accept provider conditions and complete its check. Copy the generated configuration, then select Paste copied config.",13));
@@ -56,7 +61,7 @@ final class NflVpn {
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
   web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView w,String url){return !"https".equalsIgnoreCase(android.net.Uri.parse(url).getScheme());}});
   web.setWebChromeClient(new WebChromeClient());page.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);page.setContentView(root);
-  page.setOnDismissListener(d->{web.stopLoading();root.removeView(web);web.destroy();});page.show();page.getWindow().setLayout(-1,-1);web.loadUrl("https://www.vpnbook.com/freevpn/wireguard-vpn");
+  page.setOnDismissListener(d->{web.stopLoading();root.removeView(web);web.destroy();});page.show();page.getWindow().setLayout(-1,-1);web.loadUrl(address);
  }
  private void paste(){
   if(input==null)return;ClipboardManager clipboard=(ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
