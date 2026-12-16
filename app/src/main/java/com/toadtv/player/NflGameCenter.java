@@ -17,8 +17,10 @@ import org.json.*;
 /** In-app game schedule and official broadcaster pages. Pages are not assumed to be live streams. */
 final class NflGameCenter {
  static final String CATEGORY="NFL Live Games";
- private static final String[] LABELS={"Prime Video on Twitch • US • Thursday games","NFL on YouTube • US • selected events only","Tubi • US • selected events only","5 / 5Action • UK • regional access","7plus • Australia • regional access / sign-in","TVNZ+ • New Zealand • regional access / sign-in","Virgin Media Play • Ireland • selected games","M6+ • France • selected games / sign-in","RTL+ • Germany • online access may require subscription"};
- private static final String[] URLS={"https://www.twitch.tv/primevideo","https://www.youtube.com/@NFL/streams","https://tubitv.com/category/sports_on_tubi","https://www.channel5.com/nfl","https://7plus.com.au/","https://www.tvnz.co.nz/sport/nfl","https://play.virginmediatelevision.ie/","https://www.m6.fr/m6plus/direct-m6-f_999","https://plus.rtl.de/"};
+ private static final String[] LABELS={"Prime Video on Twitch • US • Thursday games","NFL on YouTube • US • selected events only","Tubi • US • selected events only","5 / 5Action • UK • regional access","7plus • Australia • regional access / sign-in","TVNZ+ • New Zealand • regional access / sign-in","Virgin Media Play • Ireland • selected games","M6+ • France • selected games / sign-in","RTL+ • Germany • online access may require subscription","CayoTV on YouTube • Spain • Sunday 1 PM ET","Mediaset Infinity / Cuatro / Be Mad • Spain • selected live games","DAZN Free • Spain • selected games / free account","ge TV on YouTube • Brazil • selected games","Globoplay • Brazil • ge TV / account may apply","ViX • Mexico • selected games / tier varies","TUDN / Canal 5 / Canal 9 • Mexico • online rights vary","TV4 Play / TV12 • Sweden • Sunday games / tier varies","CTV via Crave • Canada • live TV may require subscription","L’Équipe Live • France • selected games","RTL+ • Austria • live TV tier varies","RTL+ • Switzerland • regional availability varies","Westwood One • US • live RADIO ONLY"};
+ private static final String[] URLS={"https://www.twitch.tv/primevideo","https://www.youtube.com/@NFL/streams","https://tubitv.com/category/sports_on_tubi","https://www.channel5.com/nfl","https://7plus.com.au/","https://www.tvnz.co.nz/sport/nfl","https://play.virginmediatelevision.ie/","https://www.m6.fr/m6plus/direct-m6-f_999","https://plus.rtl.de/","https://www.youtube.com/@CayoTV/streams","https://www.mediasetinfinity.es/","https://www.dazn.com/es-ES/","https://www.youtube.com/@getv/streams","https://globoplay.globo.com/","https://vix.com/","https://www.tudn.com/","https://www.tv4play.se/","https://www.crave.ca/","https://www.lequipe.fr/tv/en-direct/","https://plus.rtl.de/","https://plus.rtl.de/","https://www.westwoodonesports.com/live-shows/"};
+ private static final String[] REGIONS={"US","US","US","UK","Australia","New Zealand","Ireland","France","Germany","Spain","Spain","Spain","Brazil","Brazil","Mexico","Mexico","Sweden","Canada","France","Austria","Switzerland","US"};
+ private Game selectedGame;
  private final MainActivity activity;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ArrayList<Game> games=new ArrayList<>();
@@ -43,7 +45,7 @@ final class NflGameCenter {
   list=new ListView(activity);list.setBackgroundColor(MainActivity.BG);list.setFocusable(true);list.setFocusableInTouchMode(true);
   screen.addView(list,new LinearLayout.LayoutParams(-1,0,1));
   list.setOnItemClickListener((p,v,pos,id)->{if(pos>=0&&pos<games.size())choose(games.get(pos));});
-  screen.addView(activity.secondary("Select a game to view broadcaster options. Availability is not verified; regional rules and sign-in may apply.",13));
+  screen.addView(activity.secondary("Select a game to view 21 video broadcaster options and a radio fallback. These are possible broadcasters, not verified game streams.",13));
   updateList(games.isEmpty()?"Loading schedule…":games.size()+" games • kickoff shown in device time");list.requestFocus();
  }
  private void updateList(String message){
@@ -54,17 +56,20 @@ final class NflGameCenter {
   });if(selected>=0&&selected<rows.size())list.setSelection(selected);
  }
  private void choose(Game game){
+  selectedGame=game;
   ArrayList<String> labels=new ArrayList<>();ArrayList<Integer> ids=new ArrayList<>();
+  // Prioritize regular-season rights holders, not generic highlight or pay-TV destinations.
+  int[] priority={9,12,18,10,3,4,5,6,7,14,15,16,11,13,8,19,20,17,0,1,2,21};
   if(game!=null&&game.network.toLowerCase(Locale.ROOT).contains("prime")){ids.add(0);labels.add(LABELS[0]);}
-  for(int i=0;i<LABELS.length;i++)if(!ids.contains(i)){ids.add(i);labels.add(LABELS[i]);}
-  new android.app.AlertDialog.Builder(activity).setTitle(game==null?"Official broadcaster pages":game.name+" • broadcaster options")
+  for(int i:priority)if(!ids.contains(i)){ids.add(i);labels.add(LABELS[i]);}
+  new android.app.AlertDialog.Builder(activity).setTitle(game==null?"Official broadcaster pages":game.name+" • possible broadcasters")
    .setItems(labels.toArray(new String[0]),(d,which)->open(ids.get(which)))
    .setNegativeButton("Cancel",null).show();
  }
  private void open(int index){
   disposeWeb();browsing=false;base(LABELS[index]);
-  LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to games",v->showGames()));activity.addButton(actions,activity.button("Other source",v->choose(null)));activity.addButton(actions,activity.button("Reload",v->{if(web!=null)web.reload();}));activity.addButton(actions,activity.button("VPN",v->activity.vpn.show()));screen.addView(actions);
-  TextView note=activity.secondary("Official site inside ToadTV • regional terms, sign-in and device compatibility still apply",12);screen.addView(note);
+  LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to games",v->showGames()));activity.addButton(actions,activity.button("Other source",v->choose(selectedGame)));activity.addButton(actions,activity.button("Reload",v->{if(web!=null)web.reload();}));activity.addButton(actions,activity.button("VPN",v->activity.vpn.show()));screen.addView(actions);
+  TextView note=activity.secondary("Region: "+REGIONS[index]+" • "+(index==21?"Audio only; no live video":"Official site; game and device availability unverified. Regional terms and sign-in may apply."),12);screen.addView(note);
   frame=new FrameLayout(activity);screen.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   web=new WebView(activity);web.setBackgroundColor(Color.BLACK);frame.addView(web,new FrameLayout.LayoutParams(-1,-1));WebSettings settings=web.getSettings();
   settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setMediaPlaybackRequiresUserGesture(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setSupportMultipleWindows(false);
