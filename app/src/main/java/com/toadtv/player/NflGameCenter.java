@@ -38,7 +38,7 @@ final class NflGameCenter {
   games.addAll(NflMatchData.cached(activity));if(!games.isEmpty())scheduleStatus="Saved schedule • refreshing";
   dialog=new Dialog(activity,android.R.style.Theme_Material_NoActionBar);
   dialog.setOnDismissListener(d->{closed=true;handler.removeCallbacksAndMessages(null);disposeWeb();activity.vpn.disconnect();});
-  dialog.setOnKeyListener((d,key,event)->{if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP){if(custom!=null)hideCustom();else if(page==2&&selectedGame!=null)showMatch(selectedGame);else if(!browsing)showGames();else dialog.dismiss();}return true;});
+  dialog.setOnKeyListener((d,key,event)->{if(key==KeyEvent.KEYCODE_MENU&&twitchOpen){if(event.getAction()==KeyEvent.ACTION_UP){if(custom!=null)hideCustom();setTwitchFullscreen(!twitchFullscreen);}return true;}if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP){if(twitchOpen){if(selectedGame!=null)showMatch(selectedGame);else showGames();}else if(custom!=null)hideCustom();else if(page==2&&selectedGame!=null)showMatch(selectedGame);else if(!browsing)showGames();else dialog.dismiss();}return true;});
   showGames();dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);
   refreshTask.run();
  }
@@ -130,34 +130,46 @@ final class NflGameCenter {
  private static final String TWITCH_CHANNEL="https://www.twitch.tv/primevideo";
  private Runnable twitchMonitor;
  private int twitchMode=0;
+ private boolean twitchOpen=false,twitchFullscreen=false;
+ private int previousSystemUi=0;
+ private static final String TWITCH_POPOUT="https://www.twitch.tv/primevideo/popout";
+ private String twitchUrl(){return twitchMode==0?TWITCH_POPOUT:twitchMode==1?TWITCH_MOBILE:TWITCH_CHANNEL;}
+ private void setTwitchFullscreen(boolean enable){
+  if(!twitchOpen||dialog==null||dialog.getWindow()==null||screen==null||frame==null)return;
+  twitchFullscreen=enable;View decor=dialog.getWindow().getDecorView();
+  for(int i=0;i<screen.getChildCount();i++){View child=screen.getChildAt(i);if(child!=frame)child.setVisibility(enable?View.GONE:View.VISIBLE);}
+  if(enable){screen.setPadding(0,0,0,0);screen.setBackgroundColor(Color.BLACK);decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);if(web!=null)web.requestFocus();}
+  else{decor.setSystemUiVisibility(previousSystemUi);screen.setPadding(activity.dp(16),activity.dp(10),activity.dp(16),activity.dp(10));if(screen.getChildCount()>1)screen.getChildAt(1).requestFocus();}
+ }
+ private void restoreTwitchWindow(){if(twitchOpen&&dialog!=null&&dialog.getWindow()!=null)dialog.getWindow().getDecorView().setSystemUiVisibility(previousSystemUi);twitchOpen=false;twitchFullscreen=false;}
  private void stopTwitchMonitor(){if(twitchMonitor!=null){handler.removeCallbacks(twitchMonitor);twitchMonitor=null;}}
  private void monitorTwitch(WebView target,TextView note){
   stopTwitchMonitor();twitchMonitor=new Runnable(){public void run(){if(closed||web!=target||page!=2)return;
-   target.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||\"\").toLowerCase();var v=document.querySelector(\"video\");return JSON.stringify({error:t.indexOf(\"#4000\")>=0,unsupported:t.indexOf(\"not supported in this browser\")>=0,video:!!v,playing:!!v&&!v.paused&&v.readyState>=2,code:v&&v.error?v.error.code:0})})()",value->{if(closed||web!=target)return;try{Object decoded=new JSONTokener(value).nextValue();if(!(decoded instanceof String))return;JSONObject info=new JSONObject((String)decoded);if(info.optBoolean("playing"))note.setText("Twitch video playing • US broadcast");else if(info.optBoolean("error")||info.optBoolean("unsupported")||info.optInt("code")!=0)note.setText("Twitch playback unavailable on this browser (error "+(info.optBoolean("error")?"4000":info.optInt("code"))+"). Try alternate view or Other source. TV device restrictions may apply.");}catch(Exception ignored){}});
+   target.evaluateJavascript("(function(){var t=(document.body&&document.body.innerText||\"\").toLowerCase();var v=document.querySelector(\"video\");return JSON.stringify({error:t.indexOf(\"#4000\")>=0,unsupported:t.indexOf(\"not supported in this browser\")>=0,video:!!v,playing:!!v&&!v.paused&&v.readyState>=2,code:v&&v.error?v.error.code:0})})()",value->{if(closed||web!=target)return;try{Object decoded=new JSONTokener(value).nextValue();if(!(decoded instanceof String))return;JSONObject info=new JSONObject((String)decoded);if(info.optBoolean("playing"))note.setText("Twitch video playing • US broadcast");else if(info.optBoolean("error")||info.optBoolean("unsupported")||info.optInt("code")!=0){note.setText("Twitch playback unavailable on this browser (error "+(info.optBoolean("error")?"4000":info.optInt("code"))+"). Try alternate view or Other source. TV device restrictions may apply.");if(twitchFullscreen&&custom==null)setTwitchFullscreen(false);}}catch(Exception ignored){}});
    handler.postDelayed(this,5000);
   }};handler.postDelayed(twitchMonitor,4500);
  }
  private void open(int index){
-  detailGeneration++;disposeWeb();page=2;browsing=false;base(LABELS[index]);twitchMode=0;
+  detailGeneration++;disposeWeb();page=2;browsing=false;base(LABELS[index]);twitchMode=0;twitchOpen=index==0;if(twitchOpen&&dialog.getWindow()!=null)previousSystemUi=dialog.getWindow().getDecorView().getSystemUiVisibility();
   LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to matchup",v->{if(selectedGame!=null)showMatch(selectedGame);else showGames();}));activity.addButton(actions,activity.button("Other source",v->choose(selectedGame)));activity.addButton(actions,activity.button("Reload",v->{if(web!=null)web.reload();}));activity.addButton(actions,activity.button("VPN",v->activity.vpn.show()));screen.addView(actions);
   TextView note=activity.secondary("Region: "+REGIONS[index]+" • "+(index==21?"Audio only; no live video":"Official site; game and device availability unverified. Regional terms and sign-in may apply."),12);screen.addView(note);
-  if(index==0){LinearLayout twitchActions=activity.row();activity.addButton(twitchActions,activity.button("Alternate Twitch view",v->{if(web==null)return;twitchMode=(twitchMode+1)%2;note.setText(twitchMode==0?"Loading official Twitch channel…":"Loading alternate official Twitch page…");web.loadUrl(twitchMode==0?TWITCH_MOBILE:TWITCH_CHANNEL);}));activity.addButton(twitchActions,activity.button("Playback help",v->new android.app.AlertDialog.Builder(activity).setTitle("Twitch playback").setMessage("Error 4000 can indicate an unsupported video format, browser or unavailable broadcast. The free NFL simulcast may be restricted on TV devices. Try the alternate official Twitch page, disconnect the VPN for US broadcasts, or select another authorized source. No access restrictions are overridden.").setPositiveButton("OK",null).show()));screen.addView(twitchActions);}
+  if(index==0){LinearLayout twitchActions=activity.row();activity.addButton(twitchActions,activity.button("Alternate Twitch view",v->{if(web==null)return;twitchMode=(twitchMode+1)%3;note.setText("Loading Twitch "+(twitchMode==0?"popout":twitchMode==1?"mobile":"channel")+" player…");web.loadUrl(twitchUrl());setTwitchFullscreen(true);}));activity.addButton(twitchActions,activity.button("Playback help",v->new android.app.AlertDialog.Builder(activity).setTitle("Twitch playback").setMessage("Error 4000 can indicate an unsupported video format, browser or unavailable broadcast. The free NFL simulcast may be restricted on TV devices. Try the alternate official Twitch page, disconnect the VPN for US broadcasts, or select another authorized source. No access restrictions are overridden.").setPositiveButton("OK",null).show()));activity.addButton(twitchActions,activity.button("Fullscreen",v->setTwitchFullscreen(true)));screen.addView(twitchActions);}
   frame=new FrameLayout(activity);screen.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
   web=new WebView(activity);web.setBackgroundColor(Color.BLACK);frame.addView(web,new FrameLayout.LayoutParams(-1,-1));WebSettings settings=web.getSettings();
   settings.setJavaScriptEnabled(true);settings.setDomStorageEnabled(true);settings.setMediaPlaybackRequiresUserGesture(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);settings.setSupportMultipleWindows(false);if(index==0){settings.setMediaPlaybackRequiresUserGesture(false);settings.setUseWideViewPort(true);settings.setLoadWithOverviewMode(true);android.webkit.CookieManager.getInstance().setAcceptCookie(true);if(android.os.Build.VERSION.SDK_INT>=21)android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web,true);}
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView view,String url){return !"https".equalsIgnoreCase(Uri.parse(url).getScheme());}
    @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return !"https".equalsIgnoreCase(request.getUrl().getScheme());}
-   @Override public void onReceivedError(WebView view,int code,String description,String url){if(url!=null&&url.equals(view.getUrl()))note.setText("Page failed: "+description+" • try another broadcaster");}
+   @Override public void onReceivedError(WebView view,int code,String description,String url){if(url!=null&&url.equals(view.getUrl())){note.setText("Page failed: "+description+" • try another broadcaster");if(twitchFullscreen&&custom==null)setTwitchFullscreen(false);}}
   });
   web.setWebChromeClient(new WebChromeClient(){
    @Override public void onShowCustomView(View view,CustomViewCallback callback){if(custom!=null){callback.onCustomViewHidden();return;}custom=view;customCallback=callback;screen.removeView(frame);dialog.setContentView(view);}
    @Override public void onHideCustomView(){hideCustom();}
   });
-  web.loadUrl(index==0?TWITCH_MOBILE:URLS[index]);if(index==0)monitorTwitch(web,note);web.requestFocus();
+  web.loadUrl(index==0?twitchUrl():URLS[index]);if(index==0){setTwitchFullscreen(true);monitorTwitch(web,note);}web.requestFocus();
  }
  private void hideCustom(){if(custom==null)return;ViewGroup p=(custom.getParent() instanceof ViewGroup)?(ViewGroup)custom.getParent():null;if(p!=null)p.removeView(custom);custom=null;WebChromeClient.CustomViewCallback cb=customCallback;customCallback=null;if(!closed&&screen!=null&&frame!=null){dialog.setContentView(screen);if(frame.getParent()==null)screen.addView(frame,new LinearLayout.LayoutParams(-1,0,1));}if(cb!=null)cb.onCustomViewHidden();}
- private void disposeWeb(){stopTwitchMonitor();hideCustom();if(web!=null){web.stopLoading();web.onPause();ViewParent p=web.getParent();if(p instanceof ViewGroup)((ViewGroup)p).removeView(web);web.destroy();web=null;}}
+ private void disposeWeb(){stopTwitchMonitor();hideCustom();restoreTwitchWindow();if(web!=null){web.stopLoading();web.onPause();ViewParent p=web.getParent();if(p instanceof ViewGroup)((ViewGroup)p).removeView(web);web.destroy();web=null;}}
  private void showMatch(NflMatchData.Game game){
   selectedGame=game;disposeWeb();page=1;browsing=false;final int generation=++detailGeneration;base(CATEGORY);
   LinearLayout actions=activity.row();activity.addButton(actions,activity.button("Back to games",v->showGames()));activity.addButton(actions,activity.button("Watch options",v->choose(game)));activity.addButton(actions,activity.button("Refresh details",v->showMatch(game)));activity.addButton(actions,activity.button("VPN",v->activity.vpn.show()));screen.addView(actions);
